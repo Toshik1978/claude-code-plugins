@@ -1,7 +1,7 @@
 {
   "name": "superpowers",
   "description": "A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "Anton Krivenko",
     "url": "https://github.com/Toshik1978"

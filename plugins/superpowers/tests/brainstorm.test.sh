@@ -78,8 +78,39 @@ tmp_session_dir_is_unpredictable_and_stoppable() {
   bash "$STOP" "$dir" | grep -q '"stopped"' && [ ! -e "$dir" ]
 }
 
+# The ?key= bootstrap page stores the session key and nothing else: a wrong or
+# hostile key is refused (403) and never echoed into the page.
+bootstrap_page_reflects_only_the_session_key() {
+  local out url key base page bad
+  out="$(start_in "$WORK")"
+  url="$(field "$out" url)"
+  key="${url##*key=}"
+  base="${url%%\?*}"
+  [ -n "$key" ] || { printf '       no key in url: %s\n' "$out"; return 1; }
+  page="$(curl -s "$url")"
+  printf '%s\n' "$page" | grep -q "sessionStorage.setItem('brainstorm-session-key', \"$key\")" ||
+    { printf '       bootstrap page lacks the key: %s\n' "$page"; return 1; }
+  bad="$(curl -s -o /dev/null -w '%{http_code}' "${base}?key=%3C%2Fscript%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E")"
+  [ "$bad" = 403 ] || { printf '       hostile key got HTTP %s, not 403\n' "$bad"; return 1; }
+  ! curl -s "${base}?key=%3C%2Fscript%3Epwned" | grep -q pwned
+}
+
+# bootstrapPage escapes the key it embeds, so even a non-hex BRAINSTORM_TOKEN
+# cannot close the inline <script> or inject markup.
+bootstrap_page_escapes_the_key() {
+  local page
+  page="$(node -e 'process.stdout.write(require(process.argv[1]).bootstrapPage(process.argv[2]))' \
+    "$PLUGIN_DIR/skills/brainstorming/scripts/server.cjs" '</script><b>pwned</b>')"
+  [ "$(printf '%s\n' "$page" | grep -c '</script>')" = 1 ] ||
+    { printf '       key closed the script early: %s\n' "$page"; return 1; }
+  ! printf '%s\n' "$page" | grep -q '<b>' &&
+    printf '%s\n' "$page" | grep -qF '"\u003c/script>\u003cb>pwned\u003c/b>"'
+}
+
 if command -v node > /dev/null 2>&1; then
+  check "server: the bootstrap page escapes the key it embeds" bootstrap_page_escapes_the_key
   check "start-server: a relative --project-dir starts and stores under the project" relative_project_dir_starts
+  check "server: the ?key= bootstrap page carries only the real session key" bootstrap_page_reflects_only_the_session_key
   check "start-server: a /tmp session dir is mktemp-made (0700) and stop-server removes it" tmp_session_dir_is_unpredictable_and_stoppable
 else
   echo "  skip start-server live checks (node not installed)"
