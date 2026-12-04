@@ -55,9 +55,11 @@ When asked to build a plugin, do all of this — the user expects minimal manual
 7. Commit. Do **not** push without the user's explicit OK (see **Conventions**).
 
 Keep the `version` in `plugin.json` and the marketplace entry in sync. For `superpowers`, also
-`speckit-extension/extension.yml`: the `release` job in `.github/workflows/ci.yml` releases it as
-`superpowers-v<version>` once a new version passes the tests on `main`, and refuses to build it on a
-mismatch.
+`speckit-extension/extension.yml` and `speckit-catalog.json` — after a version bump or any change
+under `speckit-extension/`, run `plugins/superpowers/scripts/build-speckit-extension --update-catalog`
+to refresh the catalog's version, release URL and sha256. The `release` job in
+`.github/workflows/ci.yml` releases it as `superpowers-v<version>` once a new version passes the
+tests on `main`, and refuses to build it on a mismatch.
 
 **Bump the version whenever a plugin's content changes** — skills, prompts, scripts, hooks,
 anything the plugin ships — in the same commit as the change: patch for fixes, minor for new

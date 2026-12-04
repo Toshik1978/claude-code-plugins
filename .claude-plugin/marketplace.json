@@ -30,7 +30,7 @@
       "name": "superpowers",
       "source": "./plugins/superpowers",
       "description": "A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode.",
-      "version": "1.0.1"
+      "version": "1.1.0"
     },
     {
       "name": "model-guard",

@@ -269,11 +269,28 @@ in Spec Kit mode when it has `.specify/` and Spec Kit's Claude Code skills
 - **Manual hand-off.** Ran the `/speckit-*` steps yourself? Ask superpowers to execute the feature,
   or install the extension once per repo and `/speckit-tasks` will offer
   `/speckit-superpowers-execute` (Spec Kit id `speckit.superpowers.execute`). Each plugin version
-  publishes it as a release asset; put your installed version in place of `<version>`, or ask
-  superpowers to set it up:
+  publishes it as a release asset, listed in the extension catalog
+  [`speckit-catalog.json`](./speckit-catalog.json) with its sha256, which Spec Kit verifies. Add that
+  catalog to the one catalog source Spec Kit uses — `SPECKIT_CATALOG_URL`, else the project's
+  `.specify/extension-catalogs.yml`, else `~/.specify/extension-catalogs.yml`, else its built-in
+  defaults (`specify extension catalog list` shows which):
+
+  - **The project has `.specify/extension-catalogs.yml`:**
+    `specify extension catalog add --name superpowers --install-allowed https://raw.githubusercontent.com/Toshik1978/claude-code-plugins/main/plugins/superpowers/speckit-catalog.json`
+  - **Only `~/.specify/extension-catalogs.yml` exists:** add the `superpowers` entry from
+    [`speckit-extension-catalogs.yml`](./speckit-extension-catalogs.yml) to it.
+  - **Neither:** copy [`speckit-extension-catalogs.yml`](./speckit-extension-catalogs.yml) to
+    `.specify/extension-catalogs.yml` and commit it, so every clone can update. A project file
+    replaces Spec Kit's built-in catalogs, so this one keeps them beside superpowers'.
+  - **`SPECKIT_CATALOG_URL` is set:** it replaces every other source; superpowers' catalog has to be
+    in the catalog it names.
+
+  Then install once and update after each release — or ask superpowers to set it up:
 
   ```bash
-  specify extension add superpowers --from https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v<version>/superpowers-speckit-extension.zip
+  echo 'extensions/.cache/' >> .specify/.gitignore
+  specify extension add superpowers
+  specify extension update superpowers
   ```
 
 The combined flow follows

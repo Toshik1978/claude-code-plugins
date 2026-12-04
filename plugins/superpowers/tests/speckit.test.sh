@@ -943,8 +943,8 @@ check "speckit-extension: manifest has the command and the hook"    extension_ma
 check "speckit-extension: the command invokes using-spec-kit"       extension_command_points_at_the_skill
 
 # --- the Spec Kit extension release -------------------------------------------
-# CI publishes speckit-extension/ as a version-pinned release zip; users install
-# it with `specify extension add superpowers --from <url>`.
+# CI publishes speckit-extension/ as a version-pinned release zip, which
+# speckit-catalog.json points `specify extension add/update` at.
 BUILD_EXT="$PLUGIN_DIR/scripts/build-speckit-extension"
 RELEASE_URL='https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v'
 plugin_version() { jq -r .version "$1/.claude-plugin/plugin.json"; }
@@ -966,16 +966,58 @@ build_puts_the_extension_at_the_zip_root() {
 build_refuses_a_version_mismatch() {
   local p="$WORK/mismatch"
   mkdir -p "$p"
-  cp -R "$PLUGIN_DIR/.claude-plugin" "$PLUGIN_DIR/scripts" "$PLUGIN_DIR/speckit-extension" "$p/"
+  cp -R "$PLUGIN_DIR/.claude-plugin" "$PLUGIN_DIR/scripts" "$PLUGIN_DIR/speckit-extension" "$PLUGIN_DIR/speckit-catalog.json" "$p/"
   set_ext_version() { sed -i.bak "s/^  version: \".*\"$/  version: \"$1\"/" "$p/speckit-extension/extension.yml"; }
   # The same copy must build when the versions agree, so the refusal below is
   # the version check and not a broken copy.
   set_ext_version "$(plugin_version "$p")"
+  "$p/scripts/build-speckit-extension" --update-catalog > /dev/null || { echo '       --update-catalog failed'; return 1; }
   "$p/scripts/build-speckit-extension" "$WORK/match.zip" > /dev/null || { echo '       matching copy did not build'; return 1; }
   set_ext_version 0.0.1
   ! "$p/scripts/build-speckit-extension" "$WORK/mismatch.zip" 2> /dev/null || { echo '       built a mismatch'; return 1; }
   [ ! -e "$WORK/mismatch.zip" ] || { echo '       left a zip behind'; return 1; }
 }
+sha256_of() {
+  if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+# The catalog carries the zip's sha256, written before CI builds the release, so
+# the same sources must always zip to the same bytes: checkout times, modes and
+# file order must not leak in.
+build_is_reproducible() {
+  local p="$WORK/repro" a b
+  rm -rf "$p"; mkdir -p "$p"
+  cp -R "$PLUGIN_DIR/.claude-plugin" "$PLUGIN_DIR/scripts" "$PLUGIN_DIR/speckit-extension" "$PLUGIN_DIR/speckit-catalog.json" "$p/"
+  "$p/scripts/build-speckit-extension" "$WORK/repro-a.zip" > /dev/null || { echo '       first build failed'; return 1; }
+  find "$p/speckit-extension" -exec touch -t 202001020304.05 {} +
+  chmod 600 "$p/speckit-extension/extension.yml"
+  "$p/scripts/build-speckit-extension" "$WORK/repro-b.zip" > /dev/null || { echo '       second build failed'; return 1; }
+  a="$(sha256_of "$WORK/repro-a.zip")"; b="$(sha256_of "$WORK/repro-b.zip")"
+  [ "$a" = "$b" ] || { printf '       %s != %s\n' "$a" "$b"; return 1; }
+}
+catalog_sha256_matches_the_build() {
+  local z="$WORK/sha.zip" want got
+  "$BUILD_EXT" "$z" > /dev/null || { echo '       build failed'; return 1; }
+  want="$(sha256_of "$z")"; got="$(jq -r '.extensions.superpowers.sha256' "$PLUGIN_DIR/speckit-catalog.json")"
+  [ "$want" = "$got" ] || { printf '       catalog %s, build %s\n' "$got" "$want"; return 1; }
+}
+# A release whose zip the catalog does not describe would fail every install's
+# digest check, so the build refuses it — and --update-catalog is the fix.
+build_refuses_a_stale_catalog_until_updated() {
+  local p="$WORK/stale" v
+  rm -rf "$p"; mkdir -p "$p"
+  cp -R "$PLUGIN_DIR/.claude-plugin" "$PLUGIN_DIR/scripts" "$PLUGIN_DIR/speckit-extension" "$PLUGIN_DIR/speckit-catalog.json" "$p/"
+  printf '\n' >> "$p/speckit-extension/commands/execute.md"
+  ! "$p/scripts/build-speckit-extension" "$WORK/stale.zip" 2> /dev/null || { echo '       built against a stale catalog'; return 1; }
+  [ ! -e "$WORK/stale.zip" ] || { echo '       left a zip behind'; return 1; }
+  "$p/scripts/build-speckit-extension" --update-catalog > /dev/null || { echo '       --update-catalog failed'; return 1; }
+  "$p/scripts/build-speckit-extension" "$WORK/stale.zip" > /dev/null || { echo '       still refused after --update-catalog'; return 1; }
+  v="$(plugin_version "$p")"
+  jq -e --arg v "$v" --arg u "${RELEASE_URL}${v}/superpowers-speckit-extension.zip" --arg s "$(sha256_of "$WORK/stale.zip")" '
+    .extensions.superpowers | .version == $v and .download_url == $u and .sha256 == $s' "$p/speckit-catalog.json" > /dev/null \
+    || { echo '       --update-catalog wrote the wrong version, url or digest'; return 1; }
+}
+
 # Releasing is a job in the ci workflow: it runs only on a push to main, only
 # after both test jobs passed (or macOS was skipped), only when the linux job found
 # the version unreleased (a skipped job is not billed), and it releases the commit
@@ -994,22 +1036,68 @@ release_job_publishes_on_main_only() {
     printf '%s' "$s" | grep -qF -- "$p" || { printf '       linux release check missing: %s\n' "$p"; return 1; }
   done
 }
-docs_install_from_the_release() {
+# The extension is installed and updated through the catalog superpowers
+# publishes. Spec Kit uses ONE catalog source — SPECKIT_CATALOG_URL, else the
+# project's .specify/extension-catalogs.yml, else ~/.specify/'s, else its
+# defaults — so the docs add superpowers' entry to whichever is active, and
+# copy the shipped full stack only where there is none. No --from: that pins one
+# version and cannot be updated.
+docs_install_from_the_catalog() {
   local f
   for f in "$USK" "$PLUGIN_DIR/README.md"; do
-    grep -qF "specify extension add superpowers --from $RELEASE_URL" "$f" \
-      || { printf '       no --from install: %s\n' "${f#"$PLUGIN_DIR"/}"; return 1; }
+    for p in '.specify/extension-catalogs.yml' 'speckit-extension-catalogs.yml' \
+             '~/.specify/extension-catalogs.yml' 'SPECKIT_CATALOG_URL' \
+             "specify extension catalog add --name superpowers --install-allowed $CATALOG_URL" \
+             'specify extension add superpowers' 'specify extension update superpowers'; do
+      grep -qF -- "$p" "$f" || { printf '       %s lacks: %s\n' "${f#"$PLUGIN_DIR"/}" "$p"; return 1; }
+    done
+    ! grep -qF -- '--from' "$f" || { printf '       still --from: %s\n' "${f#"$PLUGIN_DIR"/}"; return 1; }
     ! grep -qF 'extension add --dev' "$f" || { printf '       still --dev: %s\n' "${f#"$PLUGIN_DIR"/}"; return 1; }
   done
 }
 
-# The release lives in a public repo: --from downloads it without a token, so
+# --- the extension catalog ----------------------------------------------------
+# speckit-catalog.json is what `specify extension update` reads: the catalog's
+# version must be the plugin's, and its download_url that version's release zip.
+CATALOG="$PLUGIN_DIR/speckit-catalog.json"
+CATALOG_URL='https://raw.githubusercontent.com/Toshik1978/claude-code-plugins/main/plugins/superpowers/speckit-catalog.json'
+CATALOGS_YML="$PLUGIN_DIR/speckit-extension-catalogs.yml"
+catalog_follows_the_plugin() {
+  local v; v="$(plugin_version "$PLUGIN_DIR")"
+  jq -e --arg v "$v" --arg u "${RELEASE_URL}${v}/superpowers-speckit-extension.zip" --arg c "$CATALOG_URL" '
+    .schema_version == "1.0" and .catalog_url == $c and
+    (.extensions | keys) == ["superpowers"] and
+    .extensions.superpowers.id == "superpowers" and
+    .extensions.superpowers.version == $v and
+    .extensions.superpowers.download_url == $u' "$CATALOG" > /dev/null \
+    || { printf '       catalog does not name version %s and its release zip\n' "$v"; return 1; }
+}
+# The zip is built from speckit-extension/; the catalog must not ride inside it.
+catalog_lives_outside_the_extension() { [ ! -e "$PLUGIN_DIR/speckit-extension/speckit-catalog.json" ]; }
+# A project's extension-catalogs.yml replaces Spec Kit's built-in stack, so the
+# shipped one keeps the default (installable) and community (discovery-only)
+# catalogs and adds superpowers', installable.
+catalogs_yml_keeps_the_defaults() {
+  local y; y="$(cat "$CATALOGS_YML")" || return 1
+  for p in 'https://raw.githubusercontent.com/github/spec-kit/main/extensions/catalog.json' \
+           'https://raw.githubusercontent.com/github/spec-kit/main/extensions/catalog.community.json' \
+           "$CATALOG_URL"; do
+    printf '%s\n' "$y" | grep -qF -- "url: $p" || { printf '       no catalog: %s\n' "$p"; return 1; }
+  done
+  [ "$(printf '%s\n' "$y" | grep -c '^  - name:')" = 3 ] || { echo '       expected three catalogs'; return 1; }
+  printf '%s\n' "$y" | awk '/name: community/{c=1} c && /install_allowed:/{print; exit}' | grep -qF 'false' \
+    || { echo '       community catalog must be discovery-only'; return 1; }
+  printf '%s\n' "$y" | awk '/name: superpowers/{c=1} c && /install_allowed:/{print; exit}' | grep -qF 'true' \
+    || { echo '       superpowers catalog must allow installs'; return 1; }
+}
+
+# The release lives in a public repo: Spec Kit downloads it without a token, so
 # the docs must not send a GH_TOKEN or ask for ~/.specify/auth.json setup.
 docs_install_without_auth() {
   local f
   for f in "$USK" "$PLUGIN_DIR/README.md"; do
     ! grep -qF '~/.specify/auth.json' "$f" || { printf '       still auth.json: %s\n' "${f#"$PLUGIN_DIR"/}"; return 1; }
-    ! grep -F 'specify extension add superpowers --from' "$f" | grep -qF 'GH_TOKEN' \
+    ! grep -F 'specify extension ' "$f" | grep -qF 'GH_TOKEN' \
       || { printf '       install still sends GH_TOKEN: %s\n' "${f#"$PLUGIN_DIR"/}"; return 1; }
   done
 }
@@ -1018,8 +1106,14 @@ check "speckit-extension: version follows plugin.json"              extension_ve
 check "using-spec-kit and README: install needs no token"         docs_install_without_auth
 check "build-speckit-extension: extension.yml at the zip root"      build_puts_the_extension_at_the_zip_root
 check "build-speckit-extension: refuses a version mismatch"         build_refuses_a_version_mismatch
+check "build-speckit-extension: the same sources zip to the same bytes" build_is_reproducible
+check "speckit-catalog.json: sha256 is the built zip's"              catalog_sha256_matches_the_build
+check "build-speckit-extension: refuses a stale catalog until --update-catalog" build_refuses_a_stale_catalog_until_updated
 check "CI: release job publishes superpowers-v<version> from main"  release_job_publishes_on_main_only
-check "using-spec-kit and README: install --from the release"       docs_install_from_the_release
+check "using-spec-kit and README: install and update from the catalog" docs_install_from_the_catalog
+check "speckit-catalog.json: names the plugin version and its zip"    catalog_follows_the_plugin
+check "speckit-catalog.json: lives outside the extension zip"         catalog_lives_outside_the_extension
+check "speckit-extension-catalogs.yml: keeps Spec Kit's catalogs"     catalogs_yml_keeps_the_defaults
 
 # --- routing: brainstorming and using-superpowers -----------------------------
 # Each hook is pinned to the section it modifies: a clause moved to the end of the

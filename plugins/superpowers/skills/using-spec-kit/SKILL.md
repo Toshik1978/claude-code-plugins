@@ -139,16 +139,30 @@ Optional, once per repo. It adds `/speckit-superpowers-execute` (Spec Kit id
 `speckit.superpowers.execute`; under Claude Code the dots become hyphens) and an optional
 `after_tasks` hook, so running `/speckit-tasks` by hand offers the hand-off to superpowers.
 Offer it when your human partner drives Spec Kit manually. Each superpowers version publishes the
-extension as a release asset; install the one matching this plugin, from the repo root:
+extension as a release asset, listed in superpowers' extension catalog. Install it only after your
+human partner has agreed, from the repo root. Spec Kit reads ONE catalog source:
+`SPECKIT_CATALOG_URL`, else the project's `.specify/extension-catalogs.yml`, else
+`~/.specify/extension-catalogs.yml`, else its built-in defaults. Add superpowers' catalog to the
+one in use, never replace it:
+
+- **`SPECKIT_CATALOG_URL` is set:** stop; tell your human partner superpowers' catalog must be in
+  the catalog it names.
+- **`.specify/extension-catalogs.yml` exists:**
+  `specify extension catalog add --name superpowers --install-allowed https://raw.githubusercontent.com/Toshik1978/claude-code-plugins/main/plugins/superpowers/speckit-catalog.json`
+- **Only `~/.specify/extension-catalogs.yml` exists:** do not edit it; show your human partner the
+  `superpowers` entry from `<this-skill-dir>/../../speckit-extension-catalogs.yml` to add.
+- **Neither:** `cp <this-skill-dir>/../../speckit-extension-catalogs.yml .specify/extension-catalogs.yml`
+  — a project file replaces Spec Kit's built-in catalogs, so the shipped one keeps them.
+
+Then:
 
 ```bash
-v="$(jq -r .version <this-skill-dir>/../../.claude-plugin/plugin.json)"
-printf 'y\n' | specify extension add superpowers --from https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v$v/superpowers-speckit-extension.zip
+grep -qxF 'extensions/.cache/' .specify/.gitignore || echo 'extensions/.cache/' >> .specify/.gitignore
+specify extension add superpowers
 ```
 
-`--from` asks to confirm an install from outside Spec Kit's catalog; the piped `y` answers it, so
-run this only after your human partner has agreed to the install. `specify` copies the extension
-into the repo. Its command is a one-line pointer to this skill, so the copy does not go stale when
+Later releases arrive with `specify extension update superpowers`. `specify` copies the extension
+into the repo; commit it, with `.specify/extension-catalogs.yml` when you created it. Its command is a one-line pointer to this skill, so the copy does not go stale when
 superpowers updates.
 
 ## Not part of this flow

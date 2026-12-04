@@ -126,4 +126,4 @@ jobs:
           set -euo pipefail
           plugins/superpowers/scripts/build-speckit-extension superpowers-speckit-extension.zip
           gh release create "$TAG" superpowers-speckit-extension.zip --target "$GITHUB_SHA" --latest=false \
-            --title "$TAG" --notes "Spec Kit extension for superpowers ${TAG#superpowers-}, installed with \`specify extension add superpowers --from <url>\`."
+            --title "$TAG" --notes "Spec Kit extension for superpowers ${TAG#superpowers-}, installed and updated through plugins/superpowers/speckit-catalog.json (see the superpowers README)."

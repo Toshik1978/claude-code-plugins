@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
 #
 # build-speckit-extension <out.zip>
+# build-speckit-extension --update-catalog
 #
 # Zip speckit-extension/ into the archive CI attaches to the superpowers-v<version>
-# release, for `specify extension add superpowers --from <url>`. extension.yml sits
-# at the archive root, where Spec Kit's --from looks for it.
+# release, which speckit-catalog.json points `specify extension add/update` at.
+# extension.yml sits at the archive root, where Spec Kit looks for it.
 #
-# Refuses (exit 1, no zip written) when extension.yml's version differs from
-# .claude-plugin/plugin.json's: the release is named after the plugin version, so
-# the extension inside it must carry the same one.
+# The zip is reproducible: the same sources give the same bytes on any machine
+# (fixed timestamps and modes, sorted entries, no extra attributes), so the
+# catalog can carry its sha256 before CI builds it, and Spec Kit verifies the
+# download against it.
+#
+# <out.zip> refuses (exit 1, no zip written) when extension.yml's version
+# differs from .claude-plugin/plugin.json's, or when speckit-catalog.json does
+# not describe the zip it would write (version, download_url, sha256): the
+# release must be exactly what the catalog promises.
+#
+# --update-catalog writes the plugin version, its release URL and the built
+# zip's sha256 into speckit-catalog.json. Run it after changing the version or
+# anything under speckit-extension/.
 
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "usage: build-speckit-extension <out.zip>" >&2; exit 2; }
+usage() { echo "usage: build-speckit-extension <out.zip> | --update-catalog" >&2; exit 2; }
+[ $# -eq 1 ] || usage
 
 plugin_dir="$(cd "$(dirname "$0")/.." && pwd)"
 ext_dir="$plugin_dir/speckit-extension"
-out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+catalog="$plugin_dir/speckit-catalog.json"
+release_url='https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v'
 
 plugin_version="$(jq -r .version "$plugin_dir/.claude-plugin/plugin.json")"
 ext_version="$(sed -n 's/^  version: "\(.*\)"$/\1/p' "$ext_dir/extension.yml")"
@@ -24,9 +37,51 @@ if [ -z "$plugin_version" ] || [ "$plugin_version" != "$ext_version" ]; then
   echo "build-speckit-extension: extension.yml version '$ext_version' != plugin.json version '$plugin_version'" >&2
   exit 1
 fi
+download_url="${release_url}${plugin_version}/superpowers-speckit-extension.zip"
 
-tmp="$out.tmp.$$"
-trap 'rm -f "$tmp"' EXIT
-(cd "$ext_dir" && zip -qrX "$tmp" . -x '.*' -x '*/.*')
-mv "$tmp" "$out"
+sha256_of() {
+  if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# Stage a copy with every timestamp and mode pinned, then zip it in a fixed
+# order with no directory entries (-D) and no extra attributes (-X).
+build() {
+  local stage="$work/stage"
+  rm -rf "$stage"; mkdir -p "$stage"
+  (cd "$ext_dir" && find . -type f ! -path '*/.*' -print | LC_ALL=C sort) > "$work/files"
+  while IFS= read -r f; do
+    mkdir -p "$stage/$(dirname "$f")"
+    cp "$ext_dir/$f" "$stage/$f"
+  done < "$work/files"
+  find "$stage" -type d -exec chmod 755 {} +
+  find "$stage" -type f -exec chmod 644 {} +
+  find "$stage" -exec env TZ=UTC touch -t 198001010000.00 {} +
+  sed 's#^\./##' "$work/files" | (cd "$stage" && TZ=UTC zip -qXD "$1" -@)
+}
+
+if [ "$1" = "--update-catalog" ]; then
+  build "$work/ext.zip"
+  sha="$(sha256_of "$work/ext.zip")"
+  jq --arg v "$plugin_version" --arg u "$download_url" --arg s "$sha" \
+    '.extensions.superpowers.version = $v | .extensions.superpowers.download_url = $u | .extensions.superpowers.sha256 = $s' \
+    "$catalog" > "$work/catalog.json"
+  mv "$work/catalog.json" "$catalog"
+  echo "$catalog: $plugin_version $sha"
+  exit 0
+fi
+case "$1" in -*) usage ;; esac
+
+out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+build "$work/ext.zip"
+sha="$(sha256_of "$work/ext.zip")"
+if ! jq -e --arg v "$plugin_version" --arg u "$download_url" --arg s "$sha" \
+    '.extensions.superpowers | .version == $v and .download_url == $u and .sha256 == $s' "$catalog" > /dev/null 2>&1; then
+  echo "build-speckit-extension: speckit-catalog.json does not describe this build ($plugin_version, sha256 $sha); run build-speckit-extension --update-catalog" >&2
+  exit 1
+fi
+mv "$work/ext.zip" "$out"
 echo "$out"
