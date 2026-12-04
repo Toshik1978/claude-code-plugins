@@ -52,7 +52,7 @@ When asked to build a plugin, do all of this — the user expects minimal manual
    { "name": "<name>", "source": "./plugins/<name>", "description": "...", "version": "0.1.0" }
    ```
 6. Update the **Plugins** table in the root `README.md`.
-7. Commit. Do **not** push unless asked.
+7. Commit. Do **not** push without the user's explicit OK (see **Conventions**).
 
 Keep the `version` in `plugin.json` and the marketplace entry in sync. For `superpowers`, also
 `speckit-extension/extension.yml`: the `release` job in `.github/workflows/ci.yml` releases it as
@@ -113,7 +113,10 @@ plugins (only commands/agents/skills, no scripts) don't need them.
 - **No bookkeeping-only commits.** Version-bump changes ride in the
   feature or fix commit they belong to; never commit them on their own.
 - **Work directly on `main`.** Don't create a feature branch or worktree for changes in this
-  repo unless explicitly asked. Commit to `main`; do not push unless asked.
+  repo unless explicitly asked. Commit to `main`.
+- **Never push without an explicit OK.** `git push` (or anything that pushes, like `gh pr create`)
+  needs the user's explicit go-ahead for that change set, every time; an OK for one push does not
+  carry over to the next.
 - `.beads/` (the local issue tracker) is gitignored: never commit it and never suggest committing it.
 - Plugins should be safe no-ops on platforms where they don't apply (e.g. guard macOS-only
   tools with `command -v <tool> > /dev/null 2>&1 || exit 0`).
