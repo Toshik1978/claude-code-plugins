@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""vault-check: check an Obsidian vault against the conventions its .vault.json declares.
+
+usage: vault-check [--json] [--quiet] [VAULT]
+
+VAULT is the vault root: the argument, else $VAULT_ROOT, else the current directory.
+It is always the whole vault (index coverage and link resolution are whole-vault
+properties), so file names from pre-commit are not taken.
+
+  --json    machine-readable report on stdout
+  --quiet   print nothing unless there is an error
+
+Exit: 0 no errors (warnings may be printed), 1 errors, 2 bad usage or a malformed
+.vault.json. VAULT_TODAY=YYYY-MM-DD stands in for today's date.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import defaultdict
+
+sys.dont_write_bytecode = True  # no __pycache__ in the plugin or a pre-commit clone
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import vaultlib  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="vault-check", description=__doc__.split("\n")[0])
+    ap.add_argument("vault", nargs="?", help="vault root (default: $VAULT_ROOT, else the current directory)")
+    ap.add_argument("--json", action="store_true", help="machine-readable report")
+    ap.add_argument("--quiet", action="store_true", help="print nothing unless there is an error")
+    args = ap.parse_args()
+
+    root = args.vault or os.environ.get("VAULT_ROOT") or os.getcwd()
+    if not os.path.isdir(root):
+        print(f"vault-check: {root}: not a directory", file=sys.stderr)
+        return 2
+    try:
+        cfg = vaultlib.load_config(root)
+    except vaultlib.ConfigError as e:
+        print(f"vault-check: {os.path.join(root, vaultlib.CONFIG_NAME)}: {e}", file=sys.stderr)
+        return 2
+    vault = vaultlib.Vault(root, cfg)
+    problems = vaultlib.run_checks(vault, os.environ.get("VAULT_TODAY"))
+    errors = sum(p["severity"] == "error" for p in problems)
+    warnings = len(problems) - errors
+
+    if args.json:
+        print(json.dumps({"root": vault.root, "notes": len(vault.notes), "errors": errors,
+                          "warnings": warnings, "problems": problems}, ensure_ascii=False, indent=2))
+        return 1 if errors else 0
+    if args.quiet and not errors:
+        return 0
+    if not problems:
+        print(f"vault-check: clean, {len(vault.notes)} notes")
+        return 0
+
+    print(f"vault-check: {errors} error(s), {warnings} warning(s) across {len(vault.notes)} notes")
+    grouped = defaultdict(list)
+    for p in problems:
+        grouped[p["check"]].append(p)
+    for check in vaultlib.CHECKS:
+        if check not in grouped:
+            continue
+        items = grouped[check]
+        label = "warning" if items[0]["severity"] == "warn" else "error"
+        print(f"\n  {check} ({len(items)} {label}{'s' if len(items) > 1 else ''})")
+        for p in items:
+            where = f"{p['path']}:{p['line']}" if p["line"] else p["path"]
+            print(f"    - {where}: {p['message']}")
+    return 1 if errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

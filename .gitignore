@@ -13,3 +13,6 @@ node_modules/
 
 # Beads issue tracker: local working state, not published
 .beads/
+
+# Python bytecode
+__pycache__/

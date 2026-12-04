@@ -37,6 +37,12 @@
       "source": "./plugins/model-guard",
       "description": "Allows agent-chosen subagents and workflow agents only on approved models (haiku, sonnet, opus): Fable and any future tier are redirected to opus unless the user opts in.",
       "version": "1.0.0"
+    },
+    {
+      "name": "obsidian-vault",
+      "source": "./plugins/obsidian-vault",
+      "description": "Keeps an LLM-maintained Obsidian vault consistent: ingest, query, lint and log skills, plus vault-check (frontmatter, links, anchors, index coverage, tables) for Claude Code and pre-commit.",
+      "version": "0.1.0"
     }
   ]
 }

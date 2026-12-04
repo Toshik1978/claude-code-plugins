@@ -1,0 +1,12 @@
+{
+  "fields": ["created", "updated", "tags", "aliases", "status", "type", "sources"],
+  "statuses": ["draft", "active", "archived"],
+  "types": ["reference", "source", "synthesis", "index", "entity", "concept", "comparison"],
+  "exempt_files": ["README.md", "CLAUDE.md", "log.md"],
+  "duplicate_ok": ["Index"],
+  "indexes": [{ "path": "Index.md", "covers": "" }],
+  "inbox": "Inbox",
+  "log": "log.md",
+  "ignore": [],
+  "checks": { "orphan-attachments": "warn" }
+}

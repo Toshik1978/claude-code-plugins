@@ -13,6 +13,7 @@ marketplace manifest plus the plugins themselves (a monorepo layout).
 | [`dependabot-triage`](./plugins/dependabot-triage) | Triages Dependabot PRs and security alerts (Dependabot, CodeQL, secret scanning) across all your GitHub repos: merges the safe, fixes the fixable, classifies every alert. |
 | [`team-review`](./plugins/team-review) | Reviews anything — a diff, a spec, a plan, a design — with a team of four independent reviewers (Product Manager, UX Specialist, Architect, Tech Lead) and reconciles their verdicts. |
 | [`model-guard`](./plugins/model-guard) | Allows agent-chosen subagents and workflow agents only on approved models (`haiku`, `sonnet`, `opus`): Fable and any future tier are redirected to `opus` unless you opt in. |
+| [`obsidian-vault`](./plugins/obsidian-vault) | Keeps an LLM-maintained Obsidian vault consistent: ingest, query, lint and log skills, plus `vault-check` (frontmatter, links, anchors, index coverage, tables) for Claude Code, pre-commit and CI. |
 | [`superpowers`](./plugins/superpowers) | A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode. |
 
 ## Install

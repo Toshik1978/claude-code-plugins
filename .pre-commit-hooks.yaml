@@ -1,0 +1,19 @@
+# Hooks other repositories can use from this marketplace with pre-commit:
+#
+#   - repo: https://github.com/Toshik1978/claude-code-plugins
+#     rev: obsidian-vault-v<version>
+#     hooks:
+#       - id: vault-check
+#
+# Pin rev to an obsidian-vault-v* tag and bump it by hand: `pre-commit autoupdate`
+# picks the newest tag of any plugin in this monorepo.
+
+- id: vault-check
+  name: obsidian vault check
+  description: Checks an Obsidian vault against its .vault.json (frontmatter, links, anchors, index, tables).
+  entry: plugins/obsidian-vault/scripts/vault-check
+  language: script
+  # Index coverage and link resolution are whole-vault properties: never a file subset.
+  pass_filenames: false
+  always_run: true
+  minimum_pre_commit_version: "3.0.0"

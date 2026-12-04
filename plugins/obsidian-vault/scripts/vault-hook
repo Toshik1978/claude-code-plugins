@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""vault-hook: obsidian-vault's Claude Code hooks. Reads the hook payload on stdin.
+
+  vault-hook session-start   when the session's cwd holds .vault.json, add context: the
+                             vault's indexes and the newest log.md entries (the hot cache)
+  vault-hook post-edit       after Write/Edit of a note inside a vault, run the checks and
+                             hand the errors in that note back to Claude
+
+Outside a vault both exit silently. A hook must never break a session, so any internal
+failure is a note on stderr and exit 0. VAULT_LOG_ENTRIES sets how many log entries
+session-start shows (default 10).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+
+sys.dont_write_bytecode = True  # no __pycache__ in the plugin or a pre-commit clone
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import vaultlib  # noqa: E402
+
+# Problems an edit to one note can cause and fix right away. Index coverage and orphans
+# settle only when the whole workflow is done (ingest updates the index last).
+EDIT_CHECKS = ("frontmatter", "wikilinks", "attachments", "anchors", "tables")
+LOG_ENTRY = re.compile(r"^- \d{4}-\d{2}-\d{2}\b")
+
+
+def emit(obj) -> None:
+    print(json.dumps(obj, ensure_ascii=False))
+
+
+def session_start(payload: dict) -> None:
+    root = payload.get("cwd") or os.getcwd()
+    if not os.path.isfile(os.path.join(root, vaultlib.CONFIG_NAME)):
+        return
+    lines = ["This folder is an Obsidian vault managed with the obsidian-vault plugin."]
+    try:
+        cfg = vaultlib.load_config(root)
+    except vaultlib.ConfigError as e:
+        lines.append(f"Its {vaultlib.CONFIG_NAME} is malformed ({e}); vault-check fails until it is fixed.")
+        emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}})
+        return
+    lines.append(f"Conventions: {vaultlib.CONFIG_NAME} (schema) and CLAUDE.md (areas, naming, languages). "
+                 "Use the obsidian-vault skills: ingest, query, lint, log.")
+    for ix in cfg["indexes"]:
+        scope = f"{ix['covers']}/" if ix["covers"] else "the whole vault"
+        lines.append(f"Index: {ix['path']} covers {scope}; read it first when looking for a note.")
+    if cfg["inbox"]:
+        lines.append(f"Inbox: {cfg['inbox']}/ holds unprocessed input waiting for ingest.")
+    log = os.path.join(root, cfg["log"]) if cfg["log"] else None
+    if log and os.path.isfile(log):
+        try:
+            n = max(0, int(os.environ.get("VAULT_LOG_ENTRIES", "10")))
+        except ValueError:
+            n = 10
+        with open(log, encoding="utf-8", errors="replace") as fh:
+            entries = [ln.rstrip() for ln in fh if LOG_ENTRY.match(ln)]
+        if entries and n:
+            lines.append(f"Latest {min(n, len(entries))} of {len(entries)} entries in {cfg['log']} (oldest first):")
+            lines.extend(entries[-n:])
+    emit({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "\n".join(lines)}})
+
+
+def post_edit(payload: dict) -> None:
+    path = (payload.get("tool_input") or {}).get("file_path") or ""
+    if not path.lower().endswith(".md"):
+        return
+    if not os.path.isabs(path):
+        path = os.path.join(payload.get("cwd") or os.getcwd(), path)
+    root = vaultlib.find_vault(os.path.dirname(path))
+    if root is None:
+        return
+    rel = vaultlib.nfc(os.path.relpath(path, root).replace(os.sep, "/"))
+    try:
+        cfg = vaultlib.load_config(root)
+    except vaultlib.ConfigError as e:
+        emit({"decision": "block", "reason": f"obsidian-vault: {vaultlib.CONFIG_NAME} is malformed: {e}"})
+        return
+    vault = vaultlib.Vault(root, cfg)
+    if rel not in vault.notes:
+        return
+    found = [p for p in vaultlib.run_checks(vault, os.environ.get("VAULT_TODAY"))
+             if p["path"] == rel and p["severity"] == "error" and p["check"] in EDIT_CHECKS]
+    if not found:
+        return
+    detail = "\n".join(f"- {p['check']}{':' + str(p['line']) if p['line'] else ''}: {p['message']}" for p in found)
+    emit({"decision": "block",
+          "reason": f"obsidian-vault: vault-check found {len(found)} error(s) in {rel}:\n{detail}\n"
+                    "Fix them now, unless a later step of the current workflow resolves them "
+                    "(for example, creating the note a new link points to)."})
+
+
+def main() -> int:
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        raw = sys.stdin.read()
+        payload = json.loads(raw) if raw.strip() else {}
+        if mode == "session-start":
+            session_start(payload)
+        elif mode == "post-edit":
+            post_edit(payload)
+        else:
+            print("usage: vault-hook session-start|post-edit", file=sys.stderr)
+    except Exception as e:  # noqa: BLE001 - a hook must not break the session
+        print(f"vault-hook: {type(e).__name__}: {e}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

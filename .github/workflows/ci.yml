@@ -23,6 +23,7 @@ jobs:
     outputs:
       macos: ${{ steps.macos.outputs.run }}
       release-tag: ${{ steps.release.outputs.tag }}
+      obsidian-vault-tag: ${{ steps.obsidian-vault.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,6 +91,21 @@ jobs:
           else
             echo "tag=$tag" >> "$GITHUB_OUTPUT"
           fi
+      # obsidian-vault is tagged once per plugin version: vaults pin the tag as the rev of its
+      # vault-check pre-commit hook.
+      - name: Check for an untagged obsidian-vault version
+        id: obsidian-vault
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="obsidian-vault-v$(jq -r .version plugins/obsidian-vault/.claude-plugin/plugin.json)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag already released"
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
 
   macos:
     name: test (macos-latest)
@@ -127,3 +143,21 @@ jobs:
           plugins/superpowers/scripts/build-speckit-extension superpowers-speckit-extension.zip
           gh release create "$TAG" superpowers-speckit-extension.zip --target "$GITHUB_SHA" --latest=false \
             --title "$TAG" --notes "Spec Kit extension for superpowers ${TAG#superpowers-}, installed and updated through plugins/superpowers/speckit-catalog.json (see the superpowers README)."
+
+  # Tag obsidian-vault's new version (obsidian-vault-v<version>) as a release with no assets, never
+  # marked latest. Separate from superpowers' release, so one plugin's failure can't hold up the other.
+  # Runs after both test jobs pass (a skipped macOS job counts as passing), on the tested commit.
+  obsidian-vault-tag:
+    needs: [linux, macos]
+    if: ${{ !cancelled() && !failure() && needs.linux.outputs.obsidian-vault-tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.linux.outputs.obsidian-vault-tag }}
+    steps:
+      - name: Tag the obsidian-vault release
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "$TAG" \
+            --notes "obsidian-vault ${TAG#obsidian-vault-}: pin this tag as the rev of the vault-check pre-commit hook (see the obsidian-vault README)."
