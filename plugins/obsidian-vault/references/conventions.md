@@ -9,6 +9,8 @@ The shared rules every obsidian-vault skill follows. A vault's own files take pr
   layout, where `Wiki/` folders live, naming, languages, what each `type` means here, and the
   traps specific to this vault.
 
+A vault is the folder holding `.vault.json`, found at or above the working folder. Where there is none, this is not a vault managed by obsidian-vault: say so and stop, and don't create one unless asked.
+
 Read both before writing to a vault. Never assume a schema: take field names and enums from
 `.vault.json` (or the defaults in `config.example.json` when it is absent).
 

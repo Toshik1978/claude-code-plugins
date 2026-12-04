@@ -28,10 +28,12 @@ The inbox is exempt from `frontmatter`, `index` and `orphan-attachments`. `exemp
 notes: they are not checked, but their links still count as references.
 
 ```
-vault-check [--json] [--quiet] [VAULT]
+vault-check [--json] [--quiet] [--defaults] [PATH]
 ```
 
-`VAULT` defaults to `$VAULT_ROOT`, then the current directory. Exit codes: 0 means no errors
+`PATH` defaults to `$VAULT_ROOT`, then the current directory. The vault is the nearest folder
+at or above it that holds `.vault.json`. Without one, `vault-check` refuses with "not a vault" and
+exit 2, unless `--defaults` asks it to check `PATH` with the default conventions. Exit codes: 0 means no errors
 (warnings may be printed), 1 means errors, 2 means bad usage or a malformed `.vault.json`.
 `--json` gives `{root, notes, errors, warnings, problems: [{check, severity, path, line,
 message}]}`, and `--quiet` prints nothing unless there is an error. It needs only `python3` (3.9+,
@@ -39,7 +41,8 @@ standard library).
 
 ## Configuration: `.vault.json`
 
-At the vault root. When it is absent, the defaults below apply. When it is malformed, or has an
+At the vault root; its presence is what makes a folder a vault. Keys left out take the defaults
+below. When it is malformed, or has an
 unknown key, check or severity, `vault-check` exits 2 with a message rather than guessing. See
 [`config.example.json`](./config.example.json):
 
@@ -58,6 +61,8 @@ unknown key, check or severity, `vault-check` exits 2 with a message rather than
 
 ## Skills
 
+Each skill first looks for `.vault.json` at or above the working folder, and stops if there is none.
+
 | Skill | Use it to |
 | --- | --- |
 | `obsidian-vault:ingest` | File raw input (paste, link, inbox file): place it, link it, apply the Wiki threshold, update Wiki pages and the index, log it. |
@@ -70,14 +75,15 @@ wikilinks, indexes, the Wiki layer, the inbox and the log format.
 
 ## Hooks
 
-- **SessionStart**: when the session's folder holds `.vault.json`, Claude is told it's in a vault,
-  where the indexes and inbox are, and the newest `log.md` entries (10; set `VAULT_LOG_ENTRIES` to
+- **SessionStart**: when the session's folder is in a vault, Claude is told where the vault root,
+  indexes and inbox are, and sees the newest `log.md` entries (10; set `VAULT_LOG_ENTRIES` to
   change).
 - **PostToolUse** on `Write`/`Edit`: after a note inside a vault changes, the checks run, and
   errors in *that* note (frontmatter, links, anchors, tables) go back to Claude. Index coverage and
   orphans wait for the workflow to finish.
 
-Both are silent outside a vault and step aside when `python3` is missing.
+Like `vault-check` and the skills, both treat the nearest `.vault.json` at or above a folder as
+its vault. Both are silent outside a vault and step aside when `python3` is missing.
 
 ## Pre-commit and CI
 
@@ -87,7 +93,7 @@ vault's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Toshik1978/claude-code-plugins
-    rev: obsidian-vault-v0.1.0
+    rev: obsidian-vault-v0.2.0
     hooks:
       - id: vault-check
 ```

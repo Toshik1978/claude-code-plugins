@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """vault-check: check an Obsidian vault against the conventions its .vault.json declares.
 
-usage: vault-check [--json] [--quiet] [VAULT]
+usage: vault-check [--json] [--quiet] [--defaults] [PATH]
 
-VAULT is the vault root: the argument, else $VAULT_ROOT, else the current directory.
-It is always the whole vault (index coverage and link resolution are whole-vault
-properties), so file names from pre-commit are not taken.
+PATH is the argument, else $VAULT_ROOT, else the current directory. The vault root is
+the nearest folder at or above PATH that holds .vault.json; with none, this is not a
+vault and nothing is checked (exit 2). It is always the whole vault (index coverage
+and link resolution are whole-vault properties), so file names from pre-commit are
+not taken.
 
-  --json    machine-readable report on stdout
-  --quiet   print nothing unless there is an error
+  --json      machine-readable report on stdout
+  --quiet     print nothing unless there is an error
+  --defaults  check PATH itself with the default conventions when it has no .vault.json
 
 Exit: 0 no errors (warnings may be printed), 1 errors, 2 bad usage or a malformed
 .vault.json. VAULT_TODAY=YYYY-MM-DD stands in for today's date.
@@ -28,15 +31,24 @@ import vaultlib  # noqa: E402
 
 def main() -> int:
     ap = argparse.ArgumentParser(prog="vault-check", description=__doc__.split("\n")[0])
-    ap.add_argument("vault", nargs="?", help="vault root (default: $VAULT_ROOT, else the current directory)")
+    ap.add_argument("vault", nargs="?", metavar="PATH",
+                    help="the vault or a folder in it (default: $VAULT_ROOT, else the current directory)")
     ap.add_argument("--json", action="store_true", help="machine-readable report")
     ap.add_argument("--quiet", action="store_true", help="print nothing unless there is an error")
+    ap.add_argument("--defaults", action="store_true",
+                    help="check PATH itself with the default conventions when it has no .vault.json")
     args = ap.parse_args()
 
-    root = args.vault or os.environ.get("VAULT_ROOT") or os.getcwd()
-    if not os.path.isdir(root):
-        print(f"vault-check: {root}: not a directory", file=sys.stderr)
+    start = args.vault or os.environ.get("VAULT_ROOT") or os.getcwd()
+    if not os.path.isdir(start):
+        print(f"vault-check: {start}: not a directory", file=sys.stderr)
         return 2
+    root = vaultlib.find_vault(start)
+    if root is None:
+        if not args.defaults:
+            print(f"vault-check: not a vault (no {vaultlib.CONFIG_NAME} at or above {start})", file=sys.stderr)
+            return 2
+        root = start
     try:
         cfg = vaultlib.load_config(root)
     except vaultlib.ConfigError as e:

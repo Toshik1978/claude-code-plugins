@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """vault-hook: obsidian-vault's Claude Code hooks. Reads the hook payload on stdin.
 
-  vault-hook session-start   when the session's cwd holds .vault.json, add context: the
-                             vault's indexes and the newest log.md entries (the hot cache)
+  vault-hook session-start   when the session's cwd is in a vault (.vault.json at or above
+                             it), add context: the vault's indexes and the newest log.md
+                             entries (the hot cache)
   vault-hook post-edit       after Write/Edit of a note inside a vault, run the checks and
                              hand the errors in that note back to Claude
 
@@ -32,10 +33,11 @@ def emit(obj) -> None:
 
 
 def session_start(payload: dict) -> None:
-    root = payload.get("cwd") or os.getcwd()
-    if not os.path.isfile(os.path.join(root, vaultlib.CONFIG_NAME)):
+    root = vaultlib.find_vault(payload.get("cwd") or os.getcwd())
+    if root is None:
         return
-    lines = ["This folder is an Obsidian vault managed with the obsidian-vault plugin."]
+    lines = [f"This session is in an Obsidian vault rooted at {root}, managed with the obsidian-vault "
+             "plugin. Paths below are relative to that root."]
     try:
         cfg = vaultlib.load_config(root)
     except vaultlib.ConfigError as e:

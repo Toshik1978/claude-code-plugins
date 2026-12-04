@@ -6,6 +6,8 @@ license: MIT
 
 # Query
 
+**Step 0: confirm this is a vault.** Find `.vault.json` at or above the working folder. If there is none, this is not a vault managed by obsidian-vault: say so and stop. Don't create one unless asked.
+
 Answer from the vault, cite it, and say plainly where it runs out.
 
 **First** read `${CLAUDE_PLUGIN_ROOT}/references/conventions.md` and the vault's `CLAUDE.md`.

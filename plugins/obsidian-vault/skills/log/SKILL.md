@@ -6,6 +6,8 @@ license: MIT
 
 # Log
 
+**Step 0: confirm this is a vault.** Find `.vault.json` at or above the working folder. If there is none, this is not a vault managed by obsidian-vault: say so and stop. Don't create one unless asked.
+
 `log.md` (the `log` path in `.vault.json`) is the vault's append-only memory of what was done. At
 session start the plugin shows its newest entries, so the next session picks up where this one
 left off.

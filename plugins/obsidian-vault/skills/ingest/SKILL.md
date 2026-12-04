@@ -6,6 +6,8 @@ license: MIT
 
 # Ingest
 
+**Step 0: confirm this is a vault.** Find `.vault.json` at or above the working folder. If there is none, this is not a vault managed by obsidian-vault: say so and stop. Don't create one unless asked.
+
 Turn raw input into a note that is filed, linked and indexed, and enrich the pages around it. The
 vault should compound: each ingest strengthens existing pages, not just adds a leaf.
 

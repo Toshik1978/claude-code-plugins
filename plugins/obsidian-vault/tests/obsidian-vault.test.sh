@@ -69,7 +69,12 @@ check     "--quiet prints nothing"                       sh -c '"$1" --quiet "$2
 check     "VAULT_ROOT is the default root"               sh -c 'cd / && VAULT_ROOT="$1" "$2" > /dev/null' _ "$V" "$CHECK"
 check     "the cwd is the fallback root"                 sh -c 'cd "$1" && "$2" > /dev/null' _ "$V" "$CHECK"
 check     "--json reports zero problems"                 sh -c '"$1" --json "$2" | jq -e > /dev/null ".errors == 0 and .warnings == 0 and .notes == 3 and .problems == []"' _ "$CHECK" "$V"
-check     "no .vault.json means the defaults"            sh -c 'rm "$1/.vault.json" && "$2" "$1" > /dev/null' _ "$V" "$CHECK"
+check     "a subfolder finds the vault root above it"    sh -c '"$1" "$2/Notes" | grep -q "clean, 3 notes"' _ "$CHECK" "$V"
+check     "... from the cwd too"                         sh -c 'cd "$1/Notes" && "$2" | grep -q "clean, 3 notes"' _ "$V" "$CHECK"
+rm "$V/.vault.json"
+check     "no .vault.json: not a vault, exit 2"          sh -c '"$1" "$2" > /dev/null 2>&1; [ $? -eq 2 ]' _ "$CHECK" "$V"
+check     "... and says so"                              sh -c '"$1" "$2" 2>&1 | grep -qF "vault-check: not a vault (no .vault.json at or above $2)"' _ "$CHECK" "$V"
+check     "--defaults checks a folder without one"       sh -c '"$1" --defaults "$2" | grep -q "clean, 3 notes"' _ "$CHECK" "$V"
 check     "not a directory is a usage error"             sh -c '"$1" /nonexistent/vault 2> /dev/null; [ $? -eq 2 ]' _ "$CHECK"
 
 echo "Frontmatter"
@@ -259,12 +264,28 @@ echo "Hooks: SessionStart"
 V="$(fresh hook)"
 for i in 2 3 4 5 6; do printf -- '- 2026-01-0%s query: entry %s\n' "$i" "$i" >> "$V/log.md"; done
 ss() { printf '{"hook_event_name":"SessionStart","cwd":"%s"}' "$1" | "$HOOK" session-start > "$WORK/hook.out" 2> "$WORK/hook.err"; }
+quiet_out() { [ ! -s "$WORK/hook.out" ]; }
 ctx_has() { jq -er '.hookSpecificOutput.additionalContext' "$WORK/hook.out" | grep -qF -- "$1"; }
 check     "outside a vault it is silent"                 sh -c 'printf "{\"cwd\":\"%s\"}" "$1" | "$2" session-start | grep -q . && exit 1 || exit 0' _ "$WORK" "$HOOK"
 check     "inside a vault it adds context"               ss "$V"
 check     "... naming the index"                         ctx_has "Index: Index.md covers the whole vault"
 check     "... and the newest log entries"               ctx_has "- 2026-01-06 query: entry 6"
 check     "VAULT_LOG_ENTRIES limits them"                sh -c 'printf "{\"cwd\":\"%s\"}" "$1" | VAULT_LOG_ENTRIES=2 "$2" session-start | jq -r .hookSpecificOutput.additionalContext > "$3"; grep -q "entry 5" "$3" && ! grep -q "entry 4" "$3"' _ "$V" "$HOOK" "$WORK/ctx"
+ss "$V/Notes"
+check     "a session in a vault subfolder gets it too"   ctx_has "Index: Index.md covers the whole vault"
+check     "... naming the vault root"                    ctx_has "rooted at $V"
+
+# The command hooks.json runs, as Claude Code runs it: through a shell in the session's folder.
+# Deciding whether there is a vault is vault-hook's job alone; the command only guards python3.
+ss_cmd() {
+    (cd "$1" && printf '{"cwd":"%s"}' "$1" | CLAUDE_PLUGIN_ROOT="$PLUGIN" \
+        sh -c "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$PLUGIN/hooks/hooks.json")") > "$WORK/hook.out"
+}
+ss_cmd "$V/Notes"
+check     "the hook command works from a subfolder"      ctx_has "rooted at $V"
+ss_cmd "$WORK"
+check     "outside a vault the command is silent"        quiet_out
+
 printf '{"bad": 1}\n' > "$V/.vault.json"
 ss "$V"
 check     "a malformed config is reported in context"    ctx_has "is malformed"
@@ -293,6 +314,8 @@ check     "garbage on stdin exits 0"                     sh -c 'printf "not json
 echo "Packaging"
 check     "the scripts are executable"                   test -x "$CHECK" -a -x "$HOOK"
 check     "hooks.json wires both hooks"                  jq -e '.hooks.SessionStart and (.hooks.PostToolUse[0].matcher | test("Write") and test("Edit"))' "$PLUGIN/hooks/hooks.json" > /dev/null
+check     "skills stop outside a vault"                  sh -c 'for f in "$1"/skills/*/SKILL.md; do grep -qF "this is not a vault managed by obsidian-vault" "$f" || exit 1; done' _ "$PLUGIN"
+check     "both hook commands are the same but the mode" sh -c '[ "$(jq -r ".hooks.SessionStart[0].hooks[0].command" "$1" | sed "s/ session-start\$//")" = "$(jq -r ".hooks.PostToolUse[0].hooks[0].command" "$1" | sed "s/ post-edit\$//")" ]' _ "$PLUGIN/hooks/hooks.json"
 check     "hooks step aside without python3"             sh -c 'jq -r "..|.command? // empty" "$1" | grep -c "command -v python3" | grep -qx 2' _ "$PLUGIN/hooks/hooks.json"
 check     "pre-commit hook vault-check runs the script"  sh -c 'grep -q "^- id: vault-check" "$1/.pre-commit-hooks.yaml" && grep -q "entry: plugins/obsidian-vault/scripts/vault-check" "$1/.pre-commit-hooks.yaml" && grep -q "pass_filenames: false" "$1/.pre-commit-hooks.yaml"' _ "$REPO_ROOT"
 check     "plugin and marketplace versions match"        sh -c '[ "$(jq -r .version "$1/.claude-plugin/plugin.json")" = "$(jq -r ".plugins[] | select(.name == \"obsidian-vault\") | .version" "$2/.claude-plugin/marketplace.json")" ]' _ "$PLUGIN" "$REPO_ROOT"

@@ -6,6 +6,8 @@ license: MIT
 
 # Lint
 
+**Step 0: confirm this is a vault.** Find `.vault.json` at or above the working folder. If there is none, this is not a vault managed by obsidian-vault: say so and stop. Don't create one unless asked.
+
 Two passes: the **mechanical** one `vault-check` reports, then a **semantic** one only a reader
 can do. Report first; change what's safe; ask about the rest.
 

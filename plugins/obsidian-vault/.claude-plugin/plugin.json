@@ -1,12 +1,21 @@
 {
   "name": "obsidian-vault",
   "description": "Keeps an LLM-maintained Obsidian vault consistent: skills to ingest, query, lint and log, plus vault-check, a whole-vault checker (frontmatter schema, wikilinks and heading anchors, index coverage, tables, orphan attachments) that also runs as a pre-commit hook. Each vault's schema lives in its .vault.json.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": {
     "name": "Anton Krivenko",
     "url": "https://github.com/Toshik1978"
   },
   "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/obsidian-vault",
   "license": "MIT",
-  "keywords": ["obsidian", "markdown", "notes", "knowledge-base", "wiki", "lint", "pre-commit", "skill"]
+  "keywords": [
+    "obsidian",
+    "markdown",
+    "notes",
+    "knowledge-base",
+    "wiki",
+    "lint",
+    "pre-commit",
+    "skill"
+  ]
 }
