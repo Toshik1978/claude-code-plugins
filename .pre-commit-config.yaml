@@ -1,0 +1,66 @@
+# Install with `pre-commit install`. That alone only wires the pre-commit
+# stage, which would leave the commit-msg and pre-push hooks dormant —
+# declaring the hook types here is what makes one command enough.
+default_install_hook_types: [pre-commit, pre-push, commit-msg]
+
+repos:
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages:
+          - commit-msg
+
+  - repo: local
+    hooks:
+      # The cheap half of CLAUDE.md "Validate before committing". ./test.sh
+      # is deliberately not wired in: at ~2 minutes it would only teach the
+      # habit of --no-verify, and CI runs it on every push.
+      - id: json-valid
+        name: JSON is well-formed
+        entry: python3 -c 'import json,sys; [json.load(open(f)) for f in sys.argv[1:]]'
+        language: system
+        types: [json]
+        stages:
+          - pre-commit
+
+      - id: bash-parse
+        name: bash -n
+        entry: sh -c 'for f in "$@"; do bash -n "$f" || exit 1; done' --
+        language: system
+        types: [shell]
+        stages:
+          - pre-commit
+
+      # Secrets in the staged diff, before they reach history: a pushed secret
+      # has to be rotated, not just removed. False positives go in .gitleaks.toml.
+      - id: gitleaks
+        name: gitleaks (staged)
+        entry: gitleaks git --pre-commit --staged --redact --verbose
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages:
+          - pre-commit
+
+  # Stock file guards: oversized files, leftover conflict markers, YAML that
+  # does not parse. Not the whitespace fixers: they rewrite patches, fixtures
+  # and generated files.
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        stages: [pre-commit]
+      - id: check-merge-conflict
+        stages: [pre-commit]
+      - id: check-yaml
+        stages: [pre-commit]
+
+  - repo: local
+    hooks:
+      - id: actionlint
+        name: actionlint
+        entry: actionlint
+        language: system
+        files: ^\.github/workflows/.*\.ya?ml$
+        stages: [pre-commit]

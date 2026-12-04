@@ -1,0 +1,31 @@
+[
+  {
+    "repo": "acme/webapp",
+    "number": 3,
+    "state": "open",
+    "dependency": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "minimatch"
+      },
+      "manifest_path": "web/package-lock.json",
+      "scope": "development"
+    },
+    "security_advisory": {
+      "ghsa_id": "GHSA-3",
+      "summary": "minimatch advisory",
+      "severity": "medium",
+      "classification": "general"
+    },
+    "security_vulnerability": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "minimatch"
+      },
+      "severity": "medium",
+      "vulnerable_version_range": "< 9",
+      "first_patched_version": null
+    },
+    "html_url": "https://github.com/acme/webapp/security/dependabot/3"
+  }
+]

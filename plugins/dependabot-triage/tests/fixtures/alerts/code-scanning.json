@@ -1,0 +1,29 @@
+[
+  {
+    "repo": "acme/webapp",
+    "number": 7,
+    "state": "open",
+    "rule": {
+      "id": "go/request-forgery",
+      "severity": "error",
+      "description": "go/request-forgery rule",
+      "security_severity_level": "critical"
+    },
+    "tool": {
+      "name": "CodeQL"
+    },
+    "most_recent_instance": {
+      "ref": "refs/heads/main",
+      "commit_sha": "abc123",
+      "location": {
+        "path": "internal/x.go",
+        "start_line": 42,
+        "end_line": 42
+      },
+      "message": {
+        "text": "Potential go/request-forgery"
+      }
+    },
+    "html_url": "https://github.com/acme/webapp/security/code-scanning/7"
+  }
+]

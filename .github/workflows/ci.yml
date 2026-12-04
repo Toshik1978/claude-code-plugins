@@ -1,0 +1,129 @@
+name: ci
+
+# Billing rounds every job up to a whole minute and counts macOS minutes 10x, so the workflow keeps
+# jobs few: one Linux job does all the cheap work, macOS runs only when shell code changed, and the
+# release job runs only when there is something to release (a skipped job is not billed).
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # A manual run always includes macOS, e.g. to check a test-only change there.
+  workflow_dispatch:
+
+# pull-requests: read — gitleaks-action lists a pull request's commits through the API.
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  # Lint, the behaviour suites, and the decisions for the jobs after it.
+  linux:
+    name: test (ubuntu-latest)
+    runs-on: ubuntu-latest
+    outputs:
+      macos: ${{ steps.macos.outputs.run }}
+      release-tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Pinned, not "latest", as in dotfiles: gitleaks config syntax is version-sensitive, and a form
+      # the running binary doesn't support is ignored rather than rejected. Bumping is a reviewed change.
+      - name: Scan for secrets (gitleaks)
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_VERSION: "8.30.1"
+      - name: Validate JSON manifests
+        run: |
+          set -e
+          find . \( -name marketplace.json -o -name plugin.json -o -name hooks.json \) -print0 \
+            | xargs -0 -I{} python3 -m json.tool {} > /dev/null
+      - name: Shell syntax check
+        run: |
+          set -e
+          find . -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      # Mods' suites run under `claude plugin test`, which needs the CLI but no login.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run plugin test suites
+        run: ./test.sh
+      # The suites are hermetic, so macOS adds only BSD-vs-GNU coverage of shipped shell code: run it
+      # when a script, hook or this workflow changed, when the base commit is unknown, or on a manual
+      # run. Test-only changes don't count: nearly every commit touches a suite, and a script change
+      # brings its own.
+      # Nor do mods (*.ts/*.tsx under hooks/): they run in the engine's own environment, not a shell.
+      - name: Decide whether macOS runs
+        id: macos
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          run=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "macOS: true (manual run)"; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$BASE" HEAD 2> /dev/null) || run=true
+          while IFS= read -r f; do
+            case "$f" in
+              '' | tests/* | */tests/* | *.ts | *.tsx) continue ;;
+              *.sh | scripts/* | */scripts/* | */hooks/* | .github/workflows/ci.yml) run=true ;;
+            esac
+            if [ "$(git ls-files -s -- "$f" | cut -c1-6)" = 100755 ]; then run=true; fi
+          done <<< "$changed"
+          echo "macOS: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      # superpowers' Spec Kit extension is released once per plugin version.
+      - name: Check for an unreleased superpowers version
+        id: release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="superpowers-v$(jq -r .version plugins/superpowers/.claude-plugin/plugin.json)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag already released"
+          else
+            echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          fi
+
+  macos:
+    name: test (macos-latest)
+    needs: linux
+    if: needs.linux.outputs.macos == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Mods' suites run under `claude plugin test`, which needs the CLI but no login.
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Run plugin test suites
+        run: ./test.sh
+
+  # Publish superpowers' Spec Kit extension as a release asset, for
+  # `specify extension add superpowers --from <url>`. Tags are version-pinned (superpowers-v<version>)
+  # and never marked latest: this is a monorepo, so "latest" cannot name one plugin's release.
+  # Runs after both test jobs pass (a skipped macOS job counts as passing), on the tested commit.
+  release:
+    needs: [linux, macos]
+    if: ${{ !cancelled() && !failure() && needs.linux.outputs.release-tag != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.linux.outputs.release-tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Release the Spec Kit extension
+        run: |
+          set -euo pipefail
+          plugins/superpowers/scripts/build-speckit-extension superpowers-speckit-extension.zip
+          gh release create "$TAG" superpowers-speckit-extension.zip --target "$GITHUB_SHA" --latest=false \
+            --title "$TAG" --notes "Spec Kit extension for superpowers ${TAG#superpowers-}, installed with \`specify extension add superpowers --from <url>\`."

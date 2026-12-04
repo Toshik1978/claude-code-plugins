@@ -1,0 +1,12 @@
+{
+  "name": "model-guard",
+  "description": "Allows agent-chosen subagents and workflow agents only on approved models (haiku, sonnet, opus): Fable and any future tier are redirected to opus unless the user opts in.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/model-guard",
+  "license": "MIT",
+  "keywords": ["models", "cost", "guard", "hooks", "subagents"]
+}

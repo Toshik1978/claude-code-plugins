@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+#
+# release-carrier
+#
+# Run inside a freshly made linked worktree. brainstorming (and writing-plans,
+# using-spec-kit) commit the spec/plan carrier on the checkout they run in —
+# usually the base branch — so that this worktree, branched from that HEAD, can
+# see the epic. Once the worktree exists the carrier lives on the work branch,
+# where the first feature's collapse folds it away. This moves the base branch
+# back off it (git reset --keep HEAD~1 in the main checkout), so the base never
+# keeps a carrier nobody integrates.
+#
+# It acts only when all of these hold, and is otherwise a silent no-op:
+#   - the current checkout is a linked worktree, not the main one;
+#   - the main checkout is on a branch whose tip is this worktree's HEAD;
+#   - that commit's subject marks a carrier — chore(spec): / chore(plan): — and
+#     no remote-tracking branch contains it.
+# Uncommitted changes in the main checkout survive (reset --keep).
+#
+# Exit codes:
+#   0  released, or nothing to release
+#   2  the main checkout's local changes touch the carrier's files, so the
+#      reset was refused; the base branch is unchanged (stderr says what to run)
+
+set -u
+
+carrier_re='^chore\((spec|plan)\): '
+
+git_dir="$(cd "$(git rev-parse --git-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || exit 0
+common="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P)" || exit 0
+[ "$git_dir" != "$common" ] || exit 0
+[ -z "$(git rev-parse --show-superproject-working-tree 2>/dev/null)" ] || exit 0
+
+# The main worktree is always listed first.
+main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"
+[ -n "$main" ] && [ -d "$main" ] || exit 0
+
+here="$(git rev-parse HEAD 2>/dev/null)" || exit 0
+branch="$(git -C "$main" symbolic-ref -q --short HEAD)" || exit 0
+[ "$(git -C "$main" rev-parse HEAD 2>/dev/null)" = "$here" ] || exit 0
+git log -1 --format=%s "$here" | grep -qE "$carrier_re" || exit 0
+[ -z "$(git branch -r --contains "$here" 2>/dev/null)" ] || exit 0
+git rev-parse -q --verify "$here~1" > /dev/null || exit 0
+
+short="$(git rev-parse --short "$here")"
+if ! git -C "$main" reset -q --keep HEAD~1; then
+    echo "release-carrier: $branch in $main still ends at the carrier $short: its local changes touch the carrier's files." >&2
+    echo "release-carrier: commit or stash them there, then run: git -C '$main' reset --keep HEAD~1" >&2
+    exit 2
+fi
+echo "release-carrier: moved $branch off the carrier $short; it lives on this worktree's branch only." >&2

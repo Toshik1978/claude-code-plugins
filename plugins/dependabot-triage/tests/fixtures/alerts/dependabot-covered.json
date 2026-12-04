@@ -1,0 +1,33 @@
+[
+  {
+    "repo": "acme/webapp",
+    "number": 2,
+    "state": "open",
+    "dependency": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "lodash"
+      },
+      "manifest_path": "web/package-lock.json",
+      "scope": "runtime"
+    },
+    "security_advisory": {
+      "ghsa_id": "GHSA-2",
+      "summary": "lodash advisory",
+      "severity": "high",
+      "classification": "general"
+    },
+    "security_vulnerability": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "lodash"
+      },
+      "severity": "high",
+      "vulnerable_version_range": "< 9",
+      "first_patched_version": {
+        "identifier": "4.17.21"
+      }
+    },
+    "html_url": "https://github.com/acme/webapp/security/dependabot/2"
+  }
+]

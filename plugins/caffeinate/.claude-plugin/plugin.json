@@ -1,0 +1,21 @@
+{
+  "name": "caffeinate",
+  "description": "Keeps the machine awake while Claude Code is working, using macOS caffeinate or a Linux systemd-inhibit lock: one hold per session, during each turn and while subagents or background tasks run, released when idle.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/caffeinate",
+  "license": "MIT",
+  "keywords": [
+    "macos",
+    "linux",
+    "caffeinate",
+    "systemd-inhibit",
+    "sleep",
+    "power",
+    "mod"
+  ],
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Finish one task of a Native (inline) plan execution in a single call: run the
+# task's test command, keep its full output in the epic workspace, and — only if
+# the command succeeded — close the task with close-task and record provenance
+# on the bead. A failing command changes nothing: the task is not complete.
+#
+# Output: on failure, the tail of the test output and a NOT closed line; on
+# success, one `recorded: <provenance line>` line (it carries the last output
+# line) — the controller's context keeps every line a script prints.
+#
+# Adapted from obra/superpowers v6.4.1 executing-plans/scripts/task-done, which
+# appends to a Markdown ledger. Here the record is the bead: close-task lands
+# the closed state inside the task's own commit, and the provenance comment
+# reads `commits <base7>..<head7>, tests: <command> → <last output line>`.
+#
+# Usage: task-done TASK_ID BASE -- TEST_COMMAND [ARGS...]
+#   BASE is the SHA task-start printed.
+# Exit:
+#   0  tests passed, task closed and amended into its commit, comment recorded
+#   2  usage error or bad BASE (nothing ran) — or close-task's 2: tests passed,
+#      task closed, but .beads/ did not land in a commit (comment recorded;
+#      leave .beads/ staged for the next commit) — or the task closed but
+#      recording the provenance comment itself failed (stderr names the line
+#      to add by hand)
+#   1  close-task refused before closing anything (its stderr names why)
+#   N  the test command's own non-zero status; nothing was closed
+set -euo pipefail
+
+usage() {
+  echo "usage: task-done TASK_ID BASE -- TEST_COMMAND [ARGS...]" >&2
+  exit 2
+}
+
+[ $# -ge 4 ] && [ "$3" = "--" ] || usage
+id=$1
+base=$2
+shift 3
+case "$id" in
+  */*) usage ;;
+  *.*) ;;
+  *) usage ;;
+esac
+epic=${id%%.*}
+
+sdd="$(cd "$(dirname "$0")/../../subagent-driven-development/scripts" && pwd)"
+# The repository the workspace belongs to (see sdd-repo); BASE and HEAD are
+# read there, not in the bare cwd.
+repo=$("${BASH:-bash}" "$sdd/sdd-repo" --with-commit)
+git -C "$repo" rev-parse --verify --quiet "$base^{commit}" > /dev/null || { echo "task-done: bad BASE: $base" >&2; exit 2; }
+
+# Invoke via bash rather than direct exec: some extractors strip exec bits.
+dir=$("${BASH:-bash}" "$sdd/sdd-workspace" "$epic")
+log="$dir/$id-tests.log"
+
+# Render the command the way a person would type it, for the comment. Quote
+# anything empty or containing a character outside the safe bare-word set;
+# an embedded single quote is escaped as '\'' (close the quote, an escaped
+# quote, reopen the quote — single quotes cannot be escaped from inside
+# themselves). Plain args (the common case: ids, flags, paths) stay bare.
+cmd=""
+for a in "$@"; do
+  case "$a" in
+    '') q="''" ;;
+    *[!A-Za-z0-9_./:=@%+,-]*) q="'$(printf '%s' "$a" | sed "s/'/'\\\\''/g")'" ;;
+    *) q=$a ;;
+  esac
+  cmd="$cmd $q"
+done
+cmd=${cmd# }
+
+rc=0
+"$@" > "$log" 2>&1 || rc=$?
+
+if [ "$rc" -ne 0 ]; then
+  tail -n 5 "$log"
+  echo "task-done: test command exited $rc; $id NOT closed (full output: $log)" >&2
+  exit "$rc"
+fi
+
+# The comment carries one short line, whatever the runner printed. A progress
+# bar redrawn with \r is one "line" that can run to hundreds of KB — past the
+# per-argument limit, so `br comments add` fails with E2BIG. Split on \r as
+# well as \n, drop ANSI CSI sequences (colour, cursor moves), keep the last
+# non-blank line and cap it. POSIX tr/sed/cut only: same on Linux and macOS.
+# LC_ALL=C so a stray non-UTF-8 byte cannot make sed bail out.
+esc=$(printf '\033')
+last=$(tr '\r' '\n' < "$log" |
+  LC_ALL=C sed "s|${esc}\[[0-9;?]*[ -/]*[@-~]||g" |
+  grep -v '^[[:space:]]*$' | tail -n 1 | LC_ALL=C cut -c 1-200 || true)
+[ -n "$last" ] || last="(no output)"
+
+crc=0
+"${BASH:-bash}" "$sdd/close-task" "$id" "done" "$base" > /dev/null || crc=$?
+if [ "$crc" -eq 1 ]; then
+  echo "task-done: tests passed, but close-task refused; $id NOT closed" >&2
+  exit 1
+fi
+
+line="commits $(git -C "$repo" rev-parse --short=7 "$base")..$(git -C "$repo" rev-parse --short=7 HEAD), tests: $cmd → $last"
+if ! cout=$(br comments add "$id" "$line" 2>&1); then
+  printf '%s\n' "$cout" >&2
+  echo "task-done: $id closed, but recording the provenance comment failed; add it yourself: $line" >&2
+  exit 2
+fi
+echo "recorded: $line"
+exit "$crc"

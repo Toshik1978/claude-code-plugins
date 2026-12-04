@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+#
+# speckit-import [--check] <feature-dir>
+#
+# Imports a Spec Kit feature (specs/NNN-name/) into beads: the directory
+# becomes an epic, each "## Phase N:" a feature, each T-line a task. Every bead
+# carries --external-ref "speckit:<feature-dir>[/tasks.md#<anchor>]", which is
+# what makes a re-run create only what is new. A re-run also finishes an epic
+# that an earlier exit 2 left without its notes or its sp-active label, and
+# makes it the sp-active epic, and adds every dependency edge of a task whose
+# bead exists and is not closed (re-adding an edge is harmless), so a re-run
+# after an exit 2 completes the edges too. <feature-dir> is relative to the repo
+# root (an absolute path inside the repo is accepted); it is normalised, so
+# ./specs/x, specs//x/ and specs/x name the same feature. Does not commit.
+#
+# br refuses a title over 500 characters, and Spec Kit task lines run longer: a
+# title is cut to 200 characters at a word with an ellipsis. The full text and
+# the task's indented detail lines stay in its description and acceptance.
+#
+# speckit-parse folds test tasks into a phase's last task; beads made under an
+# older grouping (#T010,T011,T012 when tests folded forward) still count: an ID
+# any bead's anchor names is imported. A group only partly covered that way gets
+# one new bead for its unknown lines alone (anchored on their IDs, e.g. #T015),
+# with a warning naming the IDs already imported. A dependency on an ID lands
+# on whichever bead covers it.
+#
+# --check creates nothing: it compares tasks.md checkboxes with bead status and
+# prints every mismatch. Beads is authoritative.
+#
+# Exit codes:
+#   0  imported (prints the epic id on stdout) / --check: in sync
+#   1  refused, nothing created — bad usage, missing files, task lines that
+#      parse to no task (none under a "## Phase N:" heading), or a new task
+#      under a feature that is already closed / --check: drift found
+#   2  partial — a br call failed after some beads were created; stderr lists them
+
+set -u
+
+here="$(cd "$(dirname "$0")" && pwd)"
+
+usage() { echo "usage: speckit-import [--check] <feature-dir>" >&2; exit 1; }
+
+check=""
+if [ "${1:-}" = "--check" ]; then check=1; shift; fi
+[ $# -eq 1 ] || usage
+[ -n "$1" ] || usage
+
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "speckit-import: not a git repository" >&2; exit 1; }
+# Normalise the dir — it is the external ref, so ./specs/x and specs/x must
+# agree. cd collapses ./, // and a trailing /; the logical path keeps a symlink
+# inside the repo as named, the physical one catches a repo reached through one.
+case "$1" in /*) want="$1" ;; *) want="$top/$1" ;; esac
+dir=""
+if logical="$(CDPATH='' cd -- "$want" 2>/dev/null && pwd)"; then
+    case "$logical" in "$top"/*) dir="${logical#"$top"/}" ;; esac
+    if [ -z "$dir" ]; then
+        top_p="$(cd -- "$top" && pwd -P)"
+        physical="$(CDPATH='' cd -- "$want" && pwd -P)"
+        case "$physical" in "$top_p"/*) dir="${physical#"$top_p"/}" ;; esac
+    fi
+    [ -n "$dir" ] || { echo "speckit-import: $1 is not a directory inside the repo" >&2; exit 1; }
+else
+    echo "speckit-import: no tasks.md in $1 — run /speckit-tasks first" >&2; exit 1
+fi
+tasks="$top/$dir/tasks.md"
+spec="$top/$dir/spec.md"
+[ -f "$tasks" ] || { echo "speckit-import: no tasks.md in $dir — run /speckit-tasks first" >&2; exit 1; }
+[ -f "$spec" ]  || { echo "speckit-import: no spec.md in $dir — run /speckit-specify first" >&2; exit 1; }
+
+# Large JSON goes to jq as files (--slurpfile), never as argv: Linux caps one
+# argument at 128 KB, and a big tasks.md or beads DB passes that.
+tmp="$(mktemp -d)" || { echo "speckit-import: mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$tmp"' EXIT
+
+"${BASH:-bash}" "$here/speckit-parse" "$tasks" > "$tmp/parsed.json" || exit 1
+if [ "$(jq '[.phases[].tasks[]] | length' "$tmp/parsed.json")" -eq 0 ] \
+   && grep -Eq '^[[:space:]]*- \[[ xX]\] T[0-9]' "$tasks"; then
+    echo "speckit-import: $dir/tasks.md has task lines but no task under a \"## Phase N: …\" heading — nothing was created" >&2
+    exit 1
+fi
+base="speckit:$dir"
+br list --all --json | jq -c --arg b "$base" '
+  [.issues[] | select(.external_ref != null)
+   | select(.external_ref == $b or (.external_ref | startswith($b + "/tasks.md#")))
+   | {id, ref: .external_ref, status}]' > "$tmp/existing.json" || {
+    echo "speckit-import: br list failed" >&2; exit 1; }
+
+if [ -n "$check" ]; then
+    drift="$(jq -rn --slurpfile pp "$tmp/parsed.json" --slurpfile ee "$tmp/existing.json" '
+      $pp[0] as $p | $ee[0] as $e
+      | $e[] | select(.ref | test("#T[0-9]")) | . as $b
+      | ($b.ref | sub("^.*#"; "") | split(",")) as $ids
+      | [$ids[] | $p.checked[.]] as $ticks
+      | if $b.status == "closed" and ($ticks | any(. != true))
+          then "\($b.id) is closed but \($ids | join(",")) is not ticked in tasks.md"
+        elif $b.status != "closed" and ($ticks | any(. == true))
+          then "\($b.id) is \($b.status) but \($ids | join(",")) is ticked in tasks.md"
+        else empty end')" || { echo "speckit-import: could not check for drift" >&2; exit 1; }
+    [ -z "$drift" ] && exit 0
+    printf '%s\n' "$drift" >&2
+    echo "speckit-import: drift found — beads is authoritative; re-tick closed tasks with speckit-tick" >&2
+    exit 1
+fi
+
+# short: a bead title, at most 200 characters, cut at a word when one is near.
+short='def short: if length <= 200 then . else .[:199] as $c
+  | ($c | sub("\\s+\\S*$"; "")) as $w | (if ($w | length) >= 150 then $w else $c end) + "…" end;'
+
+# Plan every action in one pass, so a refusal happens before anything exists.
+plan="$(jq -n --slurpfile pp "$tmp/parsed.json" --slurpfile ee "$tmp/existing.json" --arg b "$base" --arg dir "$dir" "$short"'
+  $pp[0] as $p | $ee[0] as $e
+  | ($e | map({key: .ref, value: .}) | from_entries) as $by
+  # Every ID an existing bead covers, mapped to the ref of that bead — old anchors
+  # included, so beads made under an earlier grouping still count.
+  | ([$e[] | select(.ref | test("#T[0-9]")) | .ref as $r | $r | sub("^.*#"; "") | split(",")[]
+      | {key: ., value: $r}] | reverse | from_entries) as $owner
+  | ($owner | keys) as $known
+  | def ref($ids): "\($b)/tasks.md#\($ids | join(","))";
+  # Resolve each parsed task into a unit: unknown IDs make a new bead; fully
+  # known ones stand for the bead holding the kept line; a partly known group
+  # (beads from an older grouping cover some of its lines) becomes a new bead
+  # for the unknown rest, built from those lines alone.
+    def resolve: [.ids[] | select($owner[.] != null)] as $k
+      | if ($k | length) == 0 then . + {ref: ref(.ids), new: true, had: []}
+        elif ($k | length) == (.ids | length) then . + {ref: $owner[.ids[-1]], new: false, had: $k}
+        else [.parts[] | select(.id as $i | $k | index($i) | not)] as $r | [$r[].id] as $ids
+          | {ids: $ids, checked: ([$r[].checked] | all), parallel: $r[-1].parallel,
+             deps: ([$r[].deps[]] | unique | map(select(. as $d | $ids | index($d) | not))),
+             text: $r[-1].text, lines: [$r[].lines[]], detail: $r[-1].detail,
+             ref: ref($ids), new: true, had: $k}
+        end;
+    ($p | .phases |= map(.tasks |= map(resolve))) as $p
+  | ([$p.phases[].tasks[] | select(.new and (.checked | not))] | map(.ref)) as $fresh
+  | ($owner + ([$p.phases[].tasks[] | select(.new) | .ref as $r | .ids[] | {key: ., value: $r}] | from_entries)) as $idref
+  | {
+      warn: (
+          [$p.phases[].tasks[] | select(.new and (.had | length) > 0)
+           | "partly imported before (\(.had | join(",")) already have beads): \(.ids | join(",")) \(if .checked then "is ticked, skipped" else "becomes its own task" end)"]
+        + [$p.phases[].tasks[] | select(.new and .checked and (.had | length) == 0)
+           | "already ticked with no bead, skipped: \(.ids | join(","))"]
+        + [$known[] | select(. as $i | $p.checked | has($i) | not)
+           | "no longer in tasks.md (bead kept): \(.)"]
+        + [$p.phases[].tasks[] as $t | $t.deps[] as $d | select($p.checked | has($d) | not)
+           | "\($t.ids[-1]) depends on unknown \($d)"]),
+      refuse: [$p.phases[] as $ph
+        | ($by["\($b)/tasks.md#phase-\($ph.n)"] // null) as $f
+        | select($f != null and $f.status == "closed")
+        | $ph.tasks[] | select(.new and (.checked | not))
+        | "\(.ids | join(",")) is new but Phase \($ph.n) (\($f.id)) is already closed"],
+      epic: ($by[$b].id // null),
+      features: [$p.phases[] as $ph
+        | [$ph.tasks[] | select(.new and (.checked | not))] as $new
+        | select($new | length > 0)
+        | {
+            ref: "\($b)/tasks.md#phase-\($ph.n)",
+            id: ($by["\($b)/tasks.md#phase-\($ph.n)"].id // null),
+            title: ("Phase \($ph.n): \($ph.title)" | short),
+            description: (if $ph.goal != "" then $ph.goal else "Phase \($ph.n) of \($dir)/tasks.md" end),
+            acceptance: "- \(if $ph.acceptance != "" then $ph.acceptance else "Every task in Phase \($ph.n) of \($dir)/tasks.md is done" end)\n- The full test suite passes.\n",
+            tasks: [$new[] | (.detail | map(. + "\n") | join("")) as $more | {
+              ref: .ref,
+              title: ("\(.ids[-1]) \(.text)" | short),
+              description: ("\($dir)/tasks.md \(.ids | join(", ")): \(.text)"
+                + (if $more != "" then "\n\n" + $more else "" end)),
+              design: ("From `\($dir)/tasks.md` — the contract; do not re-plan:\n\n"
+                + (.lines | map("    " + .) | join("\n")) + "\n\n"
+                + (if (.ids | length) > 1 then "The test lines are folded into this task: write those tests first and watch them fail, then make them pass with the implementation.\n\n" else "" end)
+                + "Read `\($dir)/spec.md` and `\($dir)/plan.md` first, plus whichever of data-model.md, contracts/ and research.md this task touches. `.specify/memory/constitution.md` binds it.\n"),
+              acceptance: ("- \(.text)\n" + (.detail | map("  " + . + "\n") | join(""))
+                + "- Its test was written first, failed, and now passes; the full suite passes.\n")
+            }]
+          }],
+      # Every edge of a task whose bead exists or is created now, and is not
+      # closed — not only the new ones: a re-run after an exit 2 must add the
+      # edges the failed run never reached. A task with no bead (ticked before
+      # the import) is no node: no edge to or from it. A dependency names an ID;
+      # it lands on whichever bead covers that ID, old anchors included.
+      edges: (
+        ([$e[].ref] + $fresh | map({key: ., value: true}) | from_entries) as $node
+        | [$p.phases[] as $ph
+          | ($ph.tasks | map(select($node[.ref]))) as $live
+          | range(0; $live | length) as $k | $live[$k] as $t
+          | $t.ref as $from
+          | select(($by[$from].status // "open") != "closed")
+          | ([if ($t.parallel | not) and $k > 0 then $live[$k - 1].ref else empty end]
+             + [$t.deps[] | $idref[.] // empty | select($node[.])])
+          | unique[] | select(. != $from) | {from: $from, to: .}])
+    }')" || { echo "speckit-import: could not plan the import" >&2; exit 1; }
+
+jq -r '.warn[]' <<<"$plan" | sed 's/^/speckit-import: /' >&2
+if [ "$(jq '.refuse | length' <<<"$plan")" -gt 0 ]; then
+    jq -r '.refuse[]' <<<"$plan" | sed 's/^/speckit-import: refusing — /' >&2
+    echo "speckit-import: nothing was created; reopen the feature deliberately or move the tasks to a new phase" >&2
+    exit 1
+fi
+
+created=""
+fail() {
+    echo "speckit-import: $1" >&2
+    [ -n "$created" ] && echo "speckit-import: created before the failure:$created" >&2
+    exit 2
+}
+# mk <type> <parent|""> <ref> <title> <description> <acceptance> [design]
+# Runs in the current shell (not a subshell) so $created survives; prints nothing,
+# leaves the new id in $made. br create has no --design flag: that is an update.
+mk() {
+    made="$(br create "$4" --type "$1" ${2:+--parent "$2"} --silent \
+          --external-ref "$3" --description="$5" --acceptance-criteria="$6")" || return 1
+    created="$created $made"
+    if [ -n "${7:-}" ]; then br update "$made" --design="$7" > /dev/null || return 1; fi
+}
+
+# The epic's notes. Written on create, and again on a re-run that finds them
+# empty — an exit 2 between the create and this write leaves the epic without.
+constraints="## Global Constraints
+
+- \`.specify/memory/constitution.md\` binds every task; a MUST principle outranks any task text.
+- The Technical Context in \`$dir/plan.md\` (language, dependencies, storage, testing, platform) is binding.
+- \`$dir/tasks.md\` is the contract — do not re-plan, add, split or reorder tasks; new work arrives only through /speckit-converge.
+- Every task is test-first (superpowers:test-driven-development), even where tasks.md names no test.
+"
+
+epic="$(jq -r '.epic // ""' <<<"$plan")"
+if [ -z "$epic" ]; then
+    title="$(sed -n 's/^# *\(Feature Specification: *\)\{0,1\}//p' "$spec" | head -n 1)"
+    [ -n "$title" ] || title="$dir"
+    title="$(jq -rn --arg t "$title" "$short"' $t | short')"
+    input="$(sed -n 's/^\*\*Input\*\*: *//p' "$spec" | head -n 1)"
+    index="Spec Kit feature — the files are the source of truth; this bead only indexes them.
+
+- Spec: \`$dir/spec.md\`
+- Plan: \`$dir/plan.md\`"
+    for f in research.md data-model.md contracts quickstart.md; do
+        if [ -e "$top/$dir/$f" ]; then index="$index
+- $f: \`$dir/$f\`"; fi
+    done
+    index="$index
+- Tasks (the contract): \`$dir/tasks.md\`
+- Constitution: \`.specify/memory/constitution.md\`
+"
+    mk epic "" "$base" "$title" \
+        "Spec Kit feature $dir: $title.${input:+ $input}" \
+        "- Every Functional Requirement (FR-###) and Success Criterion (SC-###) in \`$dir/spec.md\` is met.
+- /speckit-converge reports the feature converged.
+" "$index" || fail "could not create the epic"
+    epic="$made"
+    has_notes=""
+    has_label=""
+else
+    # Found by ref. A re-run after an exit 2 must still finish it: the notes and
+    # the label are written after the create, so either may be missing.
+    shown="$(br show "$epic" --json)" || fail "could not read the epic $epic"
+    has_notes="$(jq -r '.[0].notes // "" | if . == "" then "" else "y" end' <<<"$shown")"
+    has_label="$(jq -r '(.[0].labels // []) | if index("sp-active") != null then "y" else "" end' <<<"$shown")"
+fi
+if [ -z "$has_notes" ]; then
+    br update "$epic" --notes="$constraints" > /dev/null || fail "could not write the epic notes"
+fi
+# sp-active marks the one epic being worked: move it off every other.
+# --all: a closed epic that kept the label must lose it too.
+for other in $(br list --all --type epic --label sp-active --json | jq -r '.issues[].id'); do
+    [ "$other" = "$epic" ] && continue
+    br label remove "$other" sp-active > /dev/null || fail "could not move sp-active off $other"
+done
+if [ -z "$has_label" ]; then
+    br label add "$epic" sp-active > /dev/null || fail "could not label $epic sp-active"
+fi
+
+nf="$(jq '.features | length' <<<"$plan")"
+i=0
+while [ "$i" -lt "$nf" ]; do
+    f="$(jq -c ".features[$i]" <<<"$plan")"
+    fid="$(jq -r '.id // ""' <<<"$f")"
+    if [ -z "$fid" ]; then
+        mk feature "$epic" "$(jq -r .ref <<<"$f")" "$(jq -r .title <<<"$f")" \
+           "$(jq -r .description <<<"$f")" "$(jq -r .acceptance <<<"$f")" \
+            || fail "could not create feature $(jq -r .title <<<"$f")"
+        fid="$made"
+    fi
+    nt="$(jq '.tasks | length' <<<"$f")"
+    j=0
+    while [ "$j" -lt "$nt" ]; do
+        t="$(jq -c ".tasks[$j]" <<<"$f")"
+        mk task "$fid" "$(jq -r .ref <<<"$t")" "$(jq -r .title <<<"$t")" \
+           "$(jq -r .description <<<"$t")" "$(jq -r .acceptance <<<"$t")" \
+           "$(jq -r .design <<<"$t")" \
+            || fail "could not create task $(jq -r .title <<<"$t")"
+        j=$((j + 1))
+    done
+    i=$((i + 1))
+done
+
+if [ "$(jq '.edges | length' <<<"$plan")" -gt 0 ]; then
+    br list --all --json | jq -c '[.issues[] | select(.external_ref != null) | {key: .external_ref, value: .id}] | from_entries' \
+        > "$tmp/ids.json" || fail "br list failed while adding dependencies"
+    edges="$(jq -r --slurpfile mm "$tmp/ids.json" '$mm[0] as $m | .edges[]
+      | select($m[.from] != null and $m[.to] != null) | "\($m[.from]) \($m[.to])"' <<<"$plan")"
+    while read -r from to; do
+        case "$from:$to" in :* | *: | null:* | *:null) continue ;; esac
+        br dep add "$from" "$to" > /dev/null || fail "could not add dependency $from -> $to"
+    done <<<"$edges"
+fi
+
+br sync --flush-only > /dev/null || fail "br sync --flush-only failed"
+printf '%s\n' "$epic"

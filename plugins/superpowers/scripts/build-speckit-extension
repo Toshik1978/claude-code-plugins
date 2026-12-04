@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+#
+# build-speckit-extension <out.zip>
+#
+# Zip speckit-extension/ into the archive CI attaches to the superpowers-v<version>
+# release, for `specify extension add superpowers --from <url>`. extension.yml sits
+# at the archive root, where Spec Kit's --from looks for it.
+#
+# Refuses (exit 1, no zip written) when extension.yml's version differs from
+# .claude-plugin/plugin.json's: the release is named after the plugin version, so
+# the extension inside it must carry the same one.
+
+set -euo pipefail
+
+[ $# -eq 1 ] || { echo "usage: build-speckit-extension <out.zip>" >&2; exit 2; }
+
+plugin_dir="$(cd "$(dirname "$0")/.." && pwd)"
+ext_dir="$plugin_dir/speckit-extension"
+out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+
+plugin_version="$(jq -r .version "$plugin_dir/.claude-plugin/plugin.json")"
+ext_version="$(sed -n 's/^  version: "\(.*\)"$/\1/p' "$ext_dir/extension.yml")"
+if [ -z "$plugin_version" ] || [ "$plugin_version" != "$ext_version" ]; then
+  echo "build-speckit-extension: extension.yml version '$ext_version' != plugin.json version '$plugin_version'" >&2
+  exit 1
+fi
+
+tmp="$out.tmp.$$"
+trap 'rm -f "$tmp"' EXIT
+(cd "$ext_dir" && zip -qrX "$tmp" . -x '.*' -x '*/.*')
+mv "$tmp" "$out"
+echo "$out"

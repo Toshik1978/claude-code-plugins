@@ -1,0 +1,12 @@
+{
+  "name": "team-review",
+  "description": "Reviews anything — a diff, a spec, a plan, a design — with a team of four independent reviewers (Product Manager, UX Specialist, Architect, Tech Lead) and reconciles their verdicts.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/team-review",
+  "license": "MIT",
+  "keywords": ["review", "code-review", "personas", "subagents", "product", "ux", "architecture", "skill"]
+}

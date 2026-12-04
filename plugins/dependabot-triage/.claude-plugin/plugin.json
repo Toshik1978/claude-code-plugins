@@ -1,0 +1,22 @@
+{
+  "name": "dependabot-triage",
+  "description": "Triages open Dependabot PRs and every security alert across all your GitHub repos: batch-merges the genuinely safe PRs, honestly fixes the mechanically-fixable ones, classifies Dependabot, CodeQL and secret-scanning alerts (including vulnerabilities with no PR), and dismisses CodeQL false alarms on approval.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/dependabot-triage",
+  "license": "MIT",
+  "keywords": [
+    "dependabot",
+    "dependencies",
+    "github",
+    "pull-requests",
+    "merge",
+    "security",
+    "codeql",
+    "secret-scanning",
+    "skill"
+  ]
+}

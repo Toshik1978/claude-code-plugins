@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+#
+# close-epic <epic-id> <reason> [<forwarding-comment>]
+#
+# Closes a beads epic and lands the closure in the branch tip: closes the epic,
+# drops its sp-active label, records the forwarding comment (if given), flushes,
+# and amends .beads/ into HEAD — or, once HEAD is published, makes a plain
+# `beads: close epic <id>` commit. See
+# ../../using-superpowers/references/commit-discipline.md for the rules this
+# enforces.
+#
+# One call instead of a block of prose, so a close can never drop a step —
+# above all the label: plain `br list` hides closed issues, so a closed epic
+# still holding sp-active is invisible to every lookup and never cleaned up.
+#
+# Exit codes:
+#   0  closed, label dropped, and the closure is committed; prints HEAD's short
+#      SHA on stdout and nothing else
+#   2  closed, but something after the close failed — the label removal, the
+#      flush, the stage or the commit. stderr names what is left to do; any
+#      .beads/ change that was staged stays staged for the next commit.
+#   1  refused before the close; nothing was closed. Refused on bad arguments,
+#      no git repo or .beads/, an unborn HEAD, a path outside .beads/ already
+#      staged (the amend would swallow it), an open child of any type, or a
+#      failing `br close` (an already-closed epic included).
+
+set -u
+
+usage() {
+    echo "usage: close-epic <epic-id> <reason> [<forwarding-comment>]" >&2
+    exit 1
+}
+
+[ $# -eq 2 ] || [ $# -eq 3 ] || usage
+epic_id="$1"
+reason="$2"
+comment="${3:-}"
+case "$epic_id" in "" | */* | *..*) usage ;; esac
+[ -n "$reason" ] || usage
+
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "close-epic: not a git repository" >&2
+    exit 1
+}
+[ -d "$top/.beads" ] || {
+    echo "close-epic: no .beads/ directory at $top" >&2
+    exit 1
+}
+git -C "$top" rev-parse --verify --quiet "HEAD^{commit}" > /dev/null || {
+    echo "close-epic: HEAD is unborn — there is no commit to carry the close" >&2
+    exit 1
+}
+
+# The amend would swallow anything else that is staged. Refuse while nothing
+# has moved; the caller commits or unstages it and runs again.
+strangers="$(git -C "$top" diff --cached --name-only | grep -v '^\.beads/' || true)"
+if [ -n "$strangers" ]; then
+    echo "close-epic: refusing — paths outside .beads/ are already staged:" >&2
+    printf '%s\n' "$strangers" | sed 's/^/  /' >&2
+    echo "close-epic: commit or unstage them first; the amend would swallow them." >&2
+    exit 1
+fi
+
+# No --status filter: `br list` excludes closed issues and nothing else, so this
+# sees in_progress and blocked children too. Capture first: in a pipeline a br
+# failure would be masked by jq's success and read as "no open children".
+listing="$(br list --json)" || {
+    echo "close-epic: could not list open issues" >&2
+    exit 1
+}
+open_children="$(printf '%s' "$listing" |
+    jq -r --arg p "$epic_id." '.issues[]? | select(.id | startswith($p)) | .id')" || {
+    echo "close-epic: could not parse the open-issue listing" >&2
+    exit 1
+}
+if [ -n "$open_children" ]; then
+    echo "close-epic: refusing — $epic_id still has open children:" >&2
+    printf '%s\n' "$open_children" | sed 's/^/  /' >&2
+    echo "close-epic: close or detach each one first." >&2
+    exit 1
+fi
+
+br close "$epic_id" --reason="$reason" > /dev/null || {
+    echo "close-epic: br close failed for $epic_id — nothing was closed." >&2
+    echo "close-epic: if it is already closed, check 'br show $epic_id' for the sp-active label." >&2
+    exit 1
+}
+
+rc=0
+br label remove "$epic_id" sp-active > /dev/null || {
+    echo "close-epic: closed $epic_id, but removing sp-active failed —" >&2
+    echo "close-epic: run 'br label remove $epic_id sp-active' yourself." >&2
+    rc=2
+}
+
+# Written before the flush so it ships inside the same commit.
+if [ -n "$comment" ]; then
+    br comments add "$epic_id" "$comment" > /dev/null || {
+        echo "close-epic: closed $epic_id, but the forwarding comment failed." >&2
+        rc=2
+    }
+fi
+
+br sync --flush-only > /dev/null || {
+    echo "close-epic: closed $epic_id, but br sync --flush-only failed." >&2
+    echo "close-epic: flush and commit .beads/ yourself." >&2
+    exit 2
+}
+git -C "$top" add .beads/ || {
+    echo "close-epic: closed $epic_id, but could not stage .beads/; commit it yourself." >&2
+    exit 2
+}
+
+if git -C "$top" diff --cached --quiet; then
+    echo "close-epic: closed $epic_id; .beads/ has nothing new to commit." >&2
+elif [ -z "$(git -C "$top" branch -r --contains HEAD 2>/dev/null)" ]; then
+    git -C "$top" commit --amend --no-edit --quiet || {
+        echo "close-epic: closed $epic_id, but the amend failed; .beads/ left staged." >&2
+        exit 2
+    }
+else
+    git -C "$top" commit -m "beads: close epic $epic_id" --quiet || {
+        echo "close-epic: closed $epic_id, but the commit failed; .beads/ left staged." >&2
+        exit 2
+    }
+fi
+
+git -C "$top" rev-parse --short HEAD
+exit "$rc"

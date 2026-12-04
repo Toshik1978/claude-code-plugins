@@ -1,0 +1,42 @@
+{
+  "name": "toshik1978-claude-code-plugins",
+  "owner": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "metadata": {
+    "description": "Anton's personal Claude Code plugin marketplace"
+  },
+  "plugins": [
+    {
+      "name": "caffeinate",
+      "source": "./plugins/caffeinate",
+      "description": "Keeps the machine awake while Claude Code works, using macOS caffeinate or Linux systemd-inhibit.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "dependabot-triage",
+      "source": "./plugins/dependabot-triage",
+      "description": "Triages Dependabot PRs and security alerts across all your GitHub repos: merges the safe, fixes the fixable, classifies every alert.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "team-review",
+      "source": "./plugins/team-review",
+      "description": "Reviews anything — a diff, a spec, a plan, a design — with a team of four independent reviewers (Product Manager, UX Specialist, Architect, Tech Lead) and reconciles their verdicts.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "superpowers",
+      "source": "./plugins/superpowers",
+      "description": "A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode.",
+      "version": "1.0.0"
+    },
+    {
+      "name": "model-guard",
+      "source": "./plugins/model-guard",
+      "description": "Allows agent-chosen subagents and workflow agents only on approved models (haiku, sonnet, opus): Fable and any future tier are redirected to opus unless the user opts in.",
+      "version": "1.0.0"
+    }
+  ]
+}

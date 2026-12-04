@@ -1,0 +1,28 @@
+[
+  {
+    "repo": "acme/webapp",
+    "number": 8,
+    "state": "open",
+    "rule": {
+      "id": "actions/some-note",
+      "severity": "warning",
+      "description": "actions/some-note rule"
+    },
+    "tool": {
+      "name": "CodeQL"
+    },
+    "most_recent_instance": {
+      "ref": "refs/heads/main",
+      "commit_sha": "abc123",
+      "location": {
+        "path": "internal/x.go",
+        "start_line": 42,
+        "end_line": 42
+      },
+      "message": {
+        "text": "Potential actions/some-note"
+      }
+    },
+    "html_url": "https://github.com/acme/webapp/security/code-scanning/8"
+  }
+]

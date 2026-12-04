@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+#
+# speckit-tick <tasks.md> <T-ID>...
+#
+# Ticks each named task in a Spec Kit tasks.md: "- [ ] T012 …" becomes
+# "- [x] T012 …". A line already ticked stays as it is. Every ID is checked
+# before anything is written, so an unknown ID leaves the file untouched. An ID
+# is T and digits with an optional letter suffix (T010a), as Spec Kit writes them.
+#
+# Exit codes: 0 every ID is ticked; 1 bad usage, unreadable file, or an ID with
+# no task line (file unchanged).
+
+set -u
+
+[ $# -ge 2 ] || { echo "usage: speckit-tick <tasks.md> <T-ID>..." >&2; exit 1; }
+file="$1"; shift
+[ -r "$file" ] && [ -w "$file" ] || { echo "speckit-tick: cannot read and write $file" >&2; exit 1; }
+
+for id in "$@"; do
+    printf '%s' "$id" | grep -Eqx 'T[0-9]+[a-z]?' || { echo "speckit-tick: not a task ID: $id" >&2; exit 1; }
+    grep -Eq "^[[:space:]]*- \[[ xX]\] $id([[:space:]]|\$)" "$file" || {
+        echo "speckit-tick: no task line for $id in $file" >&2; exit 1; }
+done
+
+tmp="$file.speckit-tick.$$"
+awk -v ids=" $* " '
+  match($0, /^[ \t]*- \[ \] T[0-9]+[a-z]?([ \t]|$)/) {
+    id = substr($0, RSTART, RLENGTH); sub(/^.*\] /, "", id); sub(/[ \t]$/, "", id)
+    if (index(ids, " " id " ")) { sub(/- \[ \] /, "- [x] ") }
+  }
+  { print }
+' "$file" > "$tmp" && mv "$tmp" "$file" || {
+    rm -f "$tmp"; echo "speckit-tick: could not rewrite $file" >&2; exit 1; }

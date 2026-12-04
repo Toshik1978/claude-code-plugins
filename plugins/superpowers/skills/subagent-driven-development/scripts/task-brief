@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Validate that a beads task carries an executable brief, so an implementer
+# subagent is never dispatched against an empty one.
+#
+# In the beads-backed workflow a task's full body (Files, Interfaces, and the
+# TDD steps) lives in the task bead's `design` field, written by
+# superpowers:writing-plans. This script checks the issue
+# exists and that the field is non-blank. It prints NOTHING on success: the
+# controller must not pull the body into its own context. The dispatch hands
+# the subagent the command `br show <issue-id>` instead, and the subagent reads
+# it there.
+#
+# Usage: task-brief ISSUE_ID [FIELD]   (FIELD defaults to design)
+set -euo pipefail
+
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+  echo "usage: task-brief ISSUE_ID [FIELD]" >&2
+  exit 2
+fi
+
+id=$1
+field=${2:-design}
+
+if [ -z "$id" ]; then
+  echo "invalid issue id: empty" >&2
+  exit 2
+fi
+
+case "$field" in
+  design|notes|acceptance_criteria|description) ;;
+  *) echo "invalid field: ${field} (expected design, notes, acceptance_criteria, or description)" >&2; exit 2 ;;
+esac
+
+command -v br >/dev/null 2>&1 || {
+  echo "beads (br) is required — install it: https://github.com/Toshik1978/beads" >&2
+  exit 2
+}
+
+# jq is just as required as br below — without this check a missing jq would
+# surface as "writing-plans did not fill it in", which is the wrong diagnosis.
+command -v jq >/dev/null 2>&1 || {
+  echo "jq is required — install it: https://jqlang.github.io/jq/" >&2
+  exit 2
+}
+
+if ! json=$(br show "$id" --json 2>/dev/null); then
+  echo "no such issue: ${id}" >&2
+  exit 3
+fi
+
+# Two distinct failures, two distinct diagnoses. If `jq` cannot parse what `br`
+# printed, `body` would be empty for a reason that has nothing to do with the
+# plan — reporting that as "writing-plans did not fill it in" sends the reader
+# to fix the wrong thing. Check the extraction itself before judging its result.
+if ! body=$(printf '%s' "$json" | jq -r --arg f "$field" '.[0][$f] // ""'); then
+  echo "could not read the ${field} field of ${id} — br's JSON did not parse" >&2
+  exit 3
+fi
+
+if [ -z "$(printf '%s' "$body" | tr -d '[:space:]')" ]; then
+  echo "task ${id} has an empty ${field} field — writing-plans did not fill it in" >&2
+  exit 3
+fi

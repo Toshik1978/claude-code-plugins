@@ -1,0 +1,15 @@
+{
+  "repo": "acme/webapp",
+  "number": 47,
+  "title": "build(deps): bump the docker group across 1 directory",
+  "url": "https://github.com/acme/webapp/pull/47",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "statusCheckRollup": [
+    { "__typename": "CheckRun", "name": "test",  "status": "COMPLETED", "conclusion": "SUCCESS" },
+    { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS" }
+  ],
+  "commits": [
+    { "messageBody": "Bumps the docker group." }
+  ]
+}

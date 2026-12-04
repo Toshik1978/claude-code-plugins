@@ -1,0 +1,40 @@
+{
+  "name": "superpowers",
+  "description": "A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode.",
+  "version": "1.0.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/superpowers",
+  "repository": "https://github.com/Toshik1978/claude-code-plugins",
+  "license": "MIT",
+  "keywords": [
+    "skills",
+    "tdd",
+    "debugging",
+    "collaboration",
+    "best-practices",
+    "workflows"
+  ],
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "compactThreshold": {
+      "type": "number",
+      "title": "Checkpoint compaction threshold",
+      "description": "Context size, in tokens, at or above which a run checkpoint compacts the conversation before resuming. 0 = every boundary.",
+      "default": 250000,
+      "min": 0
+    },
+    "checkpointAt": {
+      "type": "string",
+      "title": "Checkpoint boundary",
+      "description": "Where a run may checkpoint: after each closed feature, or after each closed task.",
+      "options": [
+        "feature",
+        "task"
+      ],
+      "default": "feature"
+    }
+  }
+}

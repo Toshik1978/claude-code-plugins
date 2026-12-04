@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Resolve and ensure the working-tree directory SDD uses for one epic's
+# short-lived, disposable handoff artifacts: implementer reports and review
+# packages. Print the epic directory's absolute path.
+#
+# Durable progress lives in beads (committed .beads/issues.jsonl), not here —
+# this directory is scratch and may be deleted at any time.
+#
+# One directory per epic (.superpowers/sdd/<epic-id>/) so a follow-up plan in
+# the same working tree can never read or overwrite another epic's artifacts.
+#
+# The workspace lives in the working tree (not under .git/) because Claude Code
+# treats .git/ as a protected path and denies agent writes there — which blocks
+# an implementer subagent from writing its report file. A self-ignoring
+# .gitignore at .superpowers/sdd/ keeps every epic's workspace out of
+# `git status` and out of accidental commits without modifying any tracked file.
+#
+# Single source of truth for the workspace location, so review-package cannot
+# drift to a different directory.
+#
+# The repository is the current directory's (see sdd-repo), never the one this
+# script sits in. -C DIR runs as if started in DIR, the way git -C does: a
+# caller working on another checkout or worktree needs no `cd DIR ;` prefix,
+# a compound that harnesses cannot allowlist (upstream v7.0.2, #1799).
+#
+# Usage: sdd-workspace [-C DIR] EPIC_ID
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${1:-}" = "-C" ]; then
+  [ -d "${2:-}" ] || { echo "bad -C directory: ${2:-}" >&2; exit 2; }
+  cd "$2"
+  shift 2
+fi
+
+if [ $# -ne 1 ]; then
+  echo "usage: sdd-workspace [-C DIR] EPIC_ID" >&2
+  exit 2
+fi
+
+epic=$1
+
+# Defensive: this becomes a path segment, so reject anything that could escape
+# the workspace tree.
+case "$epic" in
+  ""|*/*|*..*) echo "invalid epic id: ${epic}" >&2; exit 2 ;;
+esac
+
+# Two steps, so a failing sdd-repo stops the script instead of handing the
+# path an empty root. Invoke via bash rather than direct exec: some extractors
+# strip Unix exec bits when unpacking marketplace packages (upstream #2040).
+root=$("${BASH:-bash}" "$here/sdd-repo")
+base="$root/.superpowers/sdd"
+dir="$base/$epic"
+mkdir -p "$dir"
+# Create-only: a repo may commit its own .gitignore here; overwriting it would
+# revert that on every run.
+[ -e "$base/.gitignore" ] || printf '*\n' > "$base/.gitignore"
+# On Windows (Git Bash, MSYS2, Cygwin) print C:/Users/... rather than
+# /c/Users/...: the caller may be PowerShell or another native tool, which
+# can't resolve MSYS paths, and bash accepts this form too.
+cd "$dir"
+if command -v cygpath >/dev/null 2>&1; then cygpath -m "$PWD"; else pwd; fi

@@ -1,0 +1,33 @@
+[
+  {
+    "repo": "acme/webapp",
+    "number": 4,
+    "state": "open",
+    "dependency": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "brace-expansion"
+      },
+      "manifest_path": "web/package-lock.json",
+      "scope": "runtime"
+    },
+    "security_advisory": {
+      "ghsa_id": "GHSA-4",
+      "summary": "brace-expansion advisory",
+      "severity": "low",
+      "classification": "general"
+    },
+    "security_vulnerability": {
+      "package": {
+        "ecosystem": "npm",
+        "name": "brace-expansion"
+      },
+      "severity": "low",
+      "vulnerable_version_range": "< 9",
+      "first_patched_version": {
+        "identifier": "5.0.12"
+      }
+    },
+    "html_url": "https://github.com/acme/webapp/security/dependabot/4"
+  }
+]

@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+#
+# close-feature <feature-id> <reason> <feature-base-sha> <subject>
+#
+# Closes a feature bead and collapses every commit its tasks and fix rounds made
+# since <feature-base-sha> into one commit — the feature is the commit unit. See
+# ../../using-superpowers/references/commit-discipline.md for the rules this
+# enforces.
+#
+# Exit codes:
+#   0  closed, and the feature is exactly one commit; prints that commit's short
+#      SHA on stdout and nothing else
+#   2  closed, but the collapse did not happen — nothing to collapse, the range
+#      holds a published commit or a merge (e.g. origin/main merged in), the
+#      forwarding comment could not be written, or a sync/add/reset/commit
+#      step failed after the close.
+#      The feature keeps its commits: a collapse that gets as far as the reset
+#      and then fails to commit rolls HEAD back to where it started. .beads/ is
+#      left staged — with a Spec Kit tasks.md tick, if one was already staged —
+#      and the next commit carries it.
+#   1  refused before the close; nothing was closed and no history was rewritten.
+#      Refused when anything outside .beads/ is already staged — except, for a
+#      Spec Kit feature (external ref speckit:<dir>/tasks.md#phase-N), exactly
+#      <dir>/tasks.md: a task that made no commit left its tick staged there
+#      (close-task exit 2), and the collapse commit carries it.
+
+set -u
+
+usage() {
+    echo "usage: close-feature <feature-id> <reason> <feature-base-sha> <subject>" >&2
+    exit 1
+}
+
+# Run a command, swallow what it prints, and show that output (on stderr) only
+# if it fails. Every line a script prints stays in the controller's context, so a
+# success is silent apart from its one load-bearing line.
+quiet() {
+    local out rc=0
+    out="$("$@" 2>&1)" || rc=$?
+    [ "$rc" -eq 0 ] || { [ -z "$out" ] || printf '%s\n' "$out" >&2; return "$rc"; }
+}
+
+[ $# -eq 4 ] || usage
+feature_id="$1"
+reason="$2"
+base="$3"
+subject="$4"
+case "$feature_id" in "" | */*) usage ;; esac
+[ -n "$reason" ] || usage
+[ -n "$base" ] || usage
+[ -n "$subject" ] || usage
+
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "close-feature: not a git repository" >&2
+    exit 1
+}
+[ -d "$top/.beads" ] || {
+    echo "close-feature: no .beads/ directory at $top" >&2
+    exit 1
+}
+
+base_sha="$(git -C "$top" rev-parse --verify --quiet "$base^{commit}")" || {
+    echo "close-feature: not a commit: $base" >&2
+    exit 1
+}
+head_sha="$(git -C "$top" rev-parse --verify --quiet "HEAD^{commit}")" || {
+    echo "close-feature: HEAD is unborn — nothing to collapse" >&2
+    exit 1
+}
+
+# Checked BEFORE the close. A base that is not an ancestor of HEAD would send
+# the reset below to an unrelated commit and drop every commit since the real
+# fork point — the one mistake in this script that destroys work.
+git -C "$top" merge-base --is-ancestor "$base_sha" "$head_sha" || {
+    echo "close-feature: $base is not an ancestor of HEAD — refusing to reset onto it." >&2
+    exit 1
+}
+
+# Checked BEFORE the close. Collapsing while a child is still open would fold
+# half-finished work into the feature's commit and close the bead over the top
+# of it. No --status filter: `br list` already excludes closed issues and
+# nothing else, so this sees `in_progress` and `blocked` children too —
+# `--status open` matches that one status exactly and would miss the
+# `in_progress` child this guard exists to catch. Capture br's output first: in
+# a pipeline its failure would be masked by jq's success and read back as "no
+# open children".
+listing="$(br list --json)" || {
+    echo "close-feature: could not list open issues" >&2
+    exit 1
+}
+open_children="$(printf '%s' "$listing" |
+    jq -r --arg p "$feature_id." '.issues[]? | select(.id | startswith($p)) | .id')" || {
+    echo "close-feature: could not parse the open-issue listing" >&2
+    exit 1
+}
+if [ -n "$open_children" ]; then
+    echo "close-feature: refusing — $feature_id still has open children:" >&2
+    printf '%s\n' "$open_children" | sed 's/^/  /' >&2
+    echo "close-feature: close them first; the feature's commit is theirs too." >&2
+    exit 1
+fi
+
+# A Spec Kit feature names its tasks.md in its external ref. An unknown bead or
+# a bead without a ref reads as "".
+ref="$(br show "$feature_id" --json 2>/dev/null | jq -r '.[0].external_ref // ""' 2>/dev/null)" || ref=""
+tasks_md=""
+case "$ref" in
+    speckit:*/tasks.md#phase-*) tasks_md="${ref#speckit:}"; tasks_md="${tasks_md%%#*}" ;;
+esac
+
+# Checked BEFORE the close: the collapse commit would swallow whatever else is
+# staged. A caller error and fully recoverable, so refuse while nothing has
+# moved — the caller fixes the index and runs again. A Spec Kit feature's own
+# tasks.md is the one exemption: a task that made no commit left its tick
+# staged there, and the collapse commit is where that tick belongs.
+strangers="$(git -C "$top" diff --cached --name-only | grep -v '^\.beads/' |
+    { if [ -n "$tasks_md" ]; then grep -vxF -- "$tasks_md"; else cat; fi; } || true)"
+if [ -n "$strangers" ]; then
+    echo "close-feature: refusing — paths outside .beads/ are already staged:" >&2
+    printf '%s\n' "$strangers" | sed 's/^/  /' >&2
+    echo "close-feature: commit or unstage them first; the collapse would swallow them." >&2
+    exit 1
+fi
+
+quiet br close "$feature_id" --reason="$reason" || {
+    echo "close-feature: br close failed for $feature_id — nothing was closed." >&2
+    echo "close-feature: an earlier run may already have closed and collapsed this feature;" >&2
+    echo "close-feature: check 'br show $feature_id' and the log before running it again." >&2
+    exit 1
+}
+
+base7="$(git -C "$top" rev-parse --short "$base_sha")"
+head7="$(git -C "$top" rev-parse --short "$head_sha")"
+
+# Whether to collapse is decided BEFORE the forwarding comment, so the comment
+# is written only when a collapse will follow — it says the task SHAs moved,
+# which is false for a feature that keeps its commits. Each reason not to
+# collapse is an exit 2 below, after .beads/ is flushed and staged.
+skip=""
+if [ "$head_sha" = "$base_sha" ]; then
+    skip="HEAD is still the base — nothing to collapse."
+elif [ -n "$(git -C "$top" rev-list --merges -1 "$base_sha..$head_sha")" ]; then
+    # A merge folds a second line of history — typically origin/main merged
+    # in — into the range; a squash would bake it into the feature commit.
+    skip="$base7..$head7 contains a merge commit — refusing to collapse it."
+elif n_range="$(git -C "$top" rev-list --count "$base_sha..$head_sha")" &&
+     n_private="$(git -C "$top" rev-list --count "$head_sha" --not "$base_sha" --remotes)" &&
+     [ -n "$n_range" ] && [ "$n_range" = "$n_private" ]; then
+    :
+else
+    # Some commit in the range is reachable from a remote-tracking ref. Not
+    # only the oldest: a branch pushed mid-feature, or upstream commits brought
+    # in by a merge or rebase, can sit anywhere in base..HEAD, and rewriting
+    # them would force a history rewrite on everyone who fetched them. A
+    # rev-list that fails lands here too: unsure is published.
+    skip="$base7..$head7 holds published commits — refusing to rewrite them."
+fi
+
+# The forwarding address, written before the flush so it ships inside the very
+# commit that invalidates the SHAs it is about. It names no post-collapse SHA
+# because that commit does not exist yet — and does not need to: the feature's
+# single commit is what a reader resolves. If it cannot be written, do not
+# collapse: the task SHAs would strand with no note saying where they went,
+# while uncollapsed they still resolve. Exit 0 promises the comment exists.
+if [ -z "$skip" ]; then
+    quiet br comments add "$feature_id" \
+        "task commits $base7..$head7 collapsed into this feature's single commit; the SHAs recorded on this feature's task beads no longer resolve." \
+        || skip="the forwarding comment failed — not collapsing, so the task SHAs still resolve."
+fi
+
+quiet br sync --flush-only || {
+    echo "close-feature: closed $feature_id, but br sync --flush-only failed." >&2
+    echo "close-feature: the bead is closed; flush and commit .beads/ yourself." >&2
+    exit 2
+}
+quiet git -C "$top" add .beads/ || {
+    echo "close-feature: closed $feature_id, but could not stage .beads/." >&2
+    echo "close-feature: the bead is closed; commit .beads/ yourself." >&2
+    exit 2
+}
+
+if [ -n "$skip" ]; then
+    echo "close-feature: closed $feature_id; $skip" >&2
+    echo "close-feature: .beads/ left staged; let the next work commit carry it." >&2
+    exit 2
+fi
+
+quiet git -C "$top" reset --soft "$base_sha" || {
+    echo "close-feature: closed $feature_id, but the reset failed — nothing was rewritten." >&2
+    echo "close-feature: .beads/ is staged; commit it yourself." >&2
+    exit 2
+}
+quiet git -C "$top" commit -m "$subject" --quiet || {
+    # The reset already moved HEAD to the base, so every commit of this feature
+    # is off the branch. Exit 2 promises the opposite — bead closed, task
+    # commits kept — so put them back before reporting it. `reset --soft` again:
+    # it restores HEAD and leaves the index alone, so `.beads/` stays staged for
+    # the next commit to carry, exactly as the exit-2 contract says.
+    quiet git -C "$top" reset --soft "$head_sha" || {
+        echo "close-feature: closed $feature_id; the collapse commit failed AND the rollback failed." >&2
+        echo "close-feature: HEAD is at $base7 and this feature's commits are off the branch." >&2
+        echo "close-feature: recover them with 'git reset --soft $head7' — the reflog also has $head7." >&2
+        exit 2
+    }
+    echo "close-feature: closed $feature_id; the collapse commit failed — HEAD restored to $head7." >&2
+    echo "close-feature: .beads/ left staged; let the next commit carry it." >&2
+    exit 2
+}
+git -C "$top" rev-parse --short HEAD

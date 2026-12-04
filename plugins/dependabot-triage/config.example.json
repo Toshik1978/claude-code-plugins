@@ -1,0 +1,19 @@
+{
+  "exclude": [
+    "acme/archived-project"
+  ],
+  "defaults": {
+    "automerge": ["patch", "minor"],
+    "require_checks": false,
+    "merge_method": "squash"
+  },
+  "overrides": {
+    "acme/webapp": {
+      "automerge": ["patch"]
+    },
+    "acme/critical-service": {
+      "require_checks": true,
+      "merge_method": "merge"
+    }
+  }
+}

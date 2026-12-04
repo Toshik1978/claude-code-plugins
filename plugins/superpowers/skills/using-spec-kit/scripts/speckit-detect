@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+#
+# speckit-detect
+#
+# Is this a Spec Kit repo superpowers can drive? Yes when the repo root (the git
+# top level, else the current directory) has both .specify/ (Spec Kit is
+# initialised) and .claude/skills/speckit-specify/ (its Claude Code skills are
+# installed — the /speckit-* steps using-spec-kit invokes).
+#
+# Exit codes: 0 Spec Kit mode; 1 not. Prints nothing either way.
+
+set -u
+
+root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+[ -d "$root/.specify" ] && [ -d "$root/.claude/skills/speckit-specify" ]

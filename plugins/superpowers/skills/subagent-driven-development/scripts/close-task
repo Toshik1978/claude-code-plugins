@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+#
+# close-task <task-id> <reason> <base-sha>
+#
+# Closes a task bead and lands its state in git without creating a
+# bookkeeping-only commit. See
+# ../../using-superpowers/references/commit-discipline.md for the rules this
+# enforces.
+#
+# Exit codes:
+#   0  closed, and .beads/ is amended into the task's own commit; prints that
+#      commit's short SHA on stdout and nothing else
+#   2  closed, but the state did not land in a commit — either deliberately
+#      (published HEAD, or the task made no commit) or because a step after the
+#      close failed. Carry .beads/ in the next commit.
+#      A Spec Kit task (external ref speckit:<dir>/tasks.md#T012[,T013]) has its
+#      tasks.md line(s) ticked and staged with .beads/, so the checkbox rides the
+#      same amend — or stays staged with it on this exit.
+#   1  refused before the close; nothing was closed and nothing was amended.
+#      Refused when anything outside .beads/ is already staged — except, for a
+#      Spec Kit task, exactly its own <dir>/tasks.md: an earlier task of the
+#      feature that exited 2 left its tick staged there, and this amend (or the
+#      next commit) carries it.
+
+set -u
+
+usage() {
+    echo "usage: close-task <task-id> <reason> <base-sha>" >&2
+    exit 1
+}
+
+# Run a command, swallow what it prints, and show that output (on stderr) only
+# if it fails. Every line a script prints stays in the controller's context, so a
+# success is silent apart from its one load-bearing line.
+quiet() {
+    local out rc=0
+    out="$("$@" 2>&1)" || rc=$?
+    [ "$rc" -eq 0 ] || { [ -z "$out" ] || printf '%s\n' "$out" >&2; return "$rc"; }
+}
+
+[ $# -eq 3 ] || usage
+task_id="$1"
+reason="$2"
+base="$3"
+case "$task_id" in "" | */*) usage ;; esac
+[ -n "$reason" ] || usage
+[ -n "$base" ] || usage
+
+top="$(git rev-parse --show-toplevel 2>/dev/null)" || {
+    echo "close-task: not a git repository" >&2
+    exit 1
+}
+[ -d "$top/.beads" ] || {
+    echo "close-task: no .beads/ directory at $top" >&2
+    exit 1
+}
+
+base_sha="$(git rev-parse --verify --quiet "$base^{commit}")" || {
+    echo "close-task: not a commit: $base" >&2
+    exit 1
+}
+head_sha="$(git rev-parse --verify --quiet "HEAD^{commit}")" || {
+    echo "close-task: HEAD is unborn — nothing to amend into" >&2
+    exit 1
+}
+
+# Read before the close and before the strangers check: a Spec Kit task names
+# its tasks.md line(s) in its external ref. An unknown bead or a bead without a
+# ref reads as "".
+ref="$(br show "$task_id" --json 2>/dev/null | jq -r '.[0].external_ref // ""' 2>/dev/null)" || ref=""
+tasks_md=""
+case "$ref" in
+    speckit:*/tasks.md#T*)
+        spec_path="${ref#speckit:}"
+        tasks_md="${spec_path%%#*}"
+        ids="${spec_path#*#}"
+        ;;
+esac
+
+# Checked BEFORE the close: an amend would swallow whatever else is staged.
+# This is a caller error and fully recoverable, so refuse while nothing has
+# moved — the caller fixes the index and runs again. A Spec Kit task's own
+# tasks.md is the one exemption: an earlier no-commit task of the same feature
+# left its tick staged there (exit 2), and that tick belongs in this commit.
+strangers="$(git -C "$top" diff --cached --name-only | grep -v '^\.beads/' |
+    { if [ -n "$tasks_md" ]; then grep -vxF -- "$tasks_md"; else cat; fi; } || true)"
+if [ -n "$strangers" ]; then
+    echo "close-task: refusing — paths outside .beads/ are already staged:" >&2
+    printf '%s\n' "$strangers" | sed 's/^/  /' >&2
+    echo "close-task: commit or unstage them first; an amend would swallow them." >&2
+    exit 1
+fi
+
+quiet br close "$task_id" --reason="$reason" || {
+    echo "close-task: br close failed for $task_id — nothing was closed." >&2
+    echo "close-task: an earlier run may already have closed this task and amended" >&2
+    echo "close-task: .beads/ into its commit; check 'br show $task_id' and the log" >&2
+    echo "close-task: before running it again." >&2
+    exit 1
+}
+quiet br sync --flush-only || {
+    echo "close-task: closed $task_id, but br sync --flush-only failed." >&2
+    echo "close-task: the bead is closed; flush and commit .beads/ yourself." >&2
+    exit 2
+}
+quiet git -C "$top" add .beads/ || {
+    echo "close-task: closed $task_id, but could not stage .beads/." >&2
+    echo "close-task: the bead is closed; commit .beads/ yourself." >&2
+    exit 2
+}
+
+# What an exit 2 leaves staged: .beads/, plus the tick once it is staged.
+left=".beads/"
+if [ -n "$tasks_md" ]; then
+    # $ids is comma-separated T-numbers; split on the commas only.
+    # shellcheck disable=SC2086
+    quiet "${BASH:-bash}" "$(cd "$(dirname "$0")" && pwd)/../../using-spec-kit/scripts/speckit-tick" \
+        "$top/$tasks_md" ${ids//,/ } || {
+        echo "close-task: closed $task_id, but could not tick $ids in $tasks_md." >&2
+        echo "close-task: the bead is closed and .beads/ is staged; tick it with speckit-tick and carry both in the next commit." >&2
+        exit 2
+    }
+    quiet git -C "$top" add -- "$tasks_md" || {
+        echo "close-task: closed $task_id and ticked $ids, but could not stage $tasks_md." >&2
+        echo "close-task: stage it with .beads/ and carry both in the next commit." >&2
+        exit 2
+    }
+    left=".beads/ and $tasks_md"
+fi
+
+if [ "$head_sha" = "$base_sha" ]; then
+    echo "close-task: closed $task_id; HEAD is still the base — no commit to amend into." >&2
+    echo "close-task: $left left staged; let the next work commit carry it." >&2
+    exit 2
+fi
+
+if [ -n "$(git -C "$top" branch -r --contains HEAD 2>/dev/null)" ]; then
+    echo "close-task: closed $task_id; HEAD is published — refusing to amend." >&2
+    echo "close-task: $left left staged; let the next work commit carry it." >&2
+    exit 2
+fi
+
+# No "nothing staged, so this is a re-run" guard here: `br close` refuses a
+# second close with exit 3, so a re-run never gets past the close above. A
+# close that actually moved the bead normally leaves .beads/ differing from
+# HEAD once flushed and staged, though a repo that gitignores issues.jsonl can
+# still stage clean. Either way, the re-run case is owned by the close's
+# failure message, which names it.
+quiet git -C "$top" commit --amend --no-edit --quiet || {
+    echo "close-task: closed $task_id, but the amend failed." >&2
+    echo "close-task: the bead is closed and $left is staged; carry it in the next commit." >&2
+    exit 2
+}
+git -C "$top" rev-parse --short HEAD

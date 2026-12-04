@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# The deterministic half of two diagnosing-superpowers analyses, computed from a
+# Claude Code session transcript so the analyst model only makes judgment calls:
+#
+#   repeats  tool calls grouped by (tool, key) at or over the repeated-work
+#            thresholds, with what happened between repetitions
+#   cost     tokens (once per message.id), top turns, turn durations, gaps,
+#            largest tool results, compactions, and subagents
+#
+# Why a script: Claude Code writes one JSONL record per content block and
+# repeats the message's `usage` on every one of them, so summing tokens by hand
+# double-counts; grouping and thresholds are exact work a model gets wrong.
+#
+# Output is context-safe: small fields and line numbers only, every line well
+# under 300 characters, so an analyst can cite <transcript>:<line> directly.
+#
+# Usage: session-facts repeats|cost TRANSCRIPT.jsonl
+# Exit:  0 ok; 2 usage error or unreadable file; 3 not a Claude Code transcript
+#        (fall back to the manual steps in the analyst prompt).
+set -euo pipefail
+
+usage() {
+  echo "usage: session-facts repeats|cost TRANSCRIPT.jsonl" >&2
+  exit 2
+}
+
+[ $# -eq 2 ] || usage
+mode=$1
+file=$2
+case "$mode" in repeats | cost) ;; *) usage ;; esac
+[ -r "$file" ] || { echo "session-facts: cannot read $file" >&2; exit 2; }
+command -v jq > /dev/null 2>&1 || { echo "session-facts: jq is required" >&2; exit 2; }
+
+# Shared jq definitions: one lean record per transcript line, with the human
+# turn it belongs to. Nothing large survives this step.
+read -r -d '' LIB <<'JQ' || true
+def clip($n): if length > $n then .[0:$n] + "…" else . end;
+def ms: if type == "string" and length >= 19
+  then ((.[0:19] + "Z" | fromdateiso8601) * 1000)
+       + (if .[19:20] == "." then (.[20:23] | tonumber? // 0) else 0 end)
+  else null end;
+def secs: (. / 100 | round / 10 | tostring) | if test("\\.") then . else . + ".0" end + "s";
+def human: .type == "user" and (
+  if .origin != null then .origin.kind == "human"
+  else (.message.content | type) == "string" and (.isMeta | not) and (.isCompactSummary | not)
+       and ((.message.content | startswith("<task-notification>")) | not) end);
+def compaction: (.type == "system" and .subtype == "compact_boundary") or .isCompactSummary == true;
+def bytes: if type == "string" then utf8bytelength
+  elif type == "array" then map(if .type == "text" then (.text | utf8bytelength) else (tojson | utf8bytelength) end) | add // 0
+  else tojson | utf8bytelength end;
+def lean($n): {
+  n: $n, type, ts: (.timestamp | ms), human: human, compaction: compaction,
+  subtype, dur: .durationMs, cm: .compactMetadata,
+  id: (if .type == "assistant" then .message.id else null end),
+  usage: (if .type == "assistant" then .message.usage else null end),
+  tools: [ if .type == "assistant" then (.message.content // [])[]? | select(.type? == "tool_use")
+           | {id, name, input: (.input // {} | with_entries(select(.value | type == "string" or type == "number"))
+                                            | map_values(if type == "string" then clip(400) else . end))} else empty end ],
+  results: [ if .type == "user" and (.message.content | type) == "array" then .message.content[] | select(.type? == "tool_result")
+             | {id: .tool_use_id, bytes: (.content | bytes)} else empty end ]
+};
+def records: [ inputs as $l | ($l | fromjson?) as $r | select($r != null and ($r | type) == "object") | $r | lean(input_line_number) ]
+  | reduce .[] as $r ({t: 0, out: []}; (if $r.human then .t += 1 else . end) | .out += [$r + {turn: .t}]) | .out;
+def claude_code: any(.[]; .type == "assistant" and .id != null);
+JQ
+
+recognise() {
+  jq -nR "$LIB records | claude_code" "$1"
+}
+
+if [ "$(recognise "$file")" != "true" ]; then
+  echo "session-facts: $file is not a Claude Code transcript (no assistant message records)" >&2
+  exit 3
+fi
+
+if [ "$mode" = repeats ]; then
+  jq -nrR --arg path "$file" "$LIB"'
+    def category: if .name == "Read" then "read"
+      elif .name == "Edit" or .name == "Write" or .name == "MultiEdit" or .name == "NotebookEdit" then "edit"
+      elif .name == "Bash" then "shell"
+      elif .name == "Agent" or .name == "Task" then "subagent"
+      elif .name == "Grep" or .name == "Glob" or .name == "WebSearch" or .name == "WebFetch" then "search"
+      else null end;
+    # A paginated Read and a Grep over another path or glob are different work,
+    # so their keys carry the page and the scope beside the file or pattern.
+    def opt($i; $f): if $i[$f] != null then " \($f)=\($i[$f])" else "" end;
+    def key: .input as $i
+      | if .name == "Bash" then ($i.command // "" | sub("\\s+$"; ""))
+        elif .name == "Agent" or .name == "Task" then ($i.description // "")
+        elif .name == "Read" then
+          (if $i.file_path == null then "" else $i.file_path + opt($i; "offset") + opt($i; "limit") + opt($i; "pages") end)
+        elif .name == "Grep" then
+          (if $i.pattern == null then "" else $i.pattern + opt($i; "path") + opt($i; "glob") + opt($i; "type") end)
+        else ($i.file_path // $i.notebook_path // $i.pattern // $i.query // $i.url // "") end;
+    def threshold: {read: 3, search: 3, edit: 2, shell: 2, subagent: 2}[.];
+    # Status checks and test runs repeat legitimately.
+    def exempt: .cat == "shell" and (.key | test("^(git status|ls|pwd)(\\s|$)|(^|[\\s;&|(])(npm (run )?test|yarn test|pnpm test|pytest|go test|cargo test|mvn test|gradle test|make test|jest|vitest|rspec|\\./test\\.sh|bash \\S*tests?\\S*)(\\s|$)"));
+    records as $rs
+    | [ $rs[] | . as $r | .tools[] | {n: $r.n, turn: $r.turn, name, input, cat: category, key: key,
+                                        path: (.input.file_path // .input.notebook_path)}
+        | select(.cat != null and .key != "") ] as $calls
+    | [ $calls[] | select(exempt | not) ] | group_by([.cat, .name, .key])
+    | map(select(length >= (.[0].cat | threshold))) | sort_by(.[0].n) as $groups
+    | "repeats: \($path)",
+      "human turns: \([$rs[] | select(.human)] | length)",
+      (if ($groups | length) == 0 then "(no repeated tool calls at or over threshold)" else empty end),
+      ($groups[] | . as $g
+        | "GROUP \(.[0].cat) \(.[0].name) count=\(length) lines=\(map(.n) | join(",")) turns=\(.[0].turn)-\(.[-1].turn) key=\(.[0].key | clip(160))",
+          (range(1; length) as $i | $g[$i - 1].n as $a | $g[$i].n as $b
+            | [ $rs[] | select(.n > $a and .n < $b) as $r
+                | (if $r.compaction then "compaction @\($r.n)" else empty end),
+                  (if $r.human then "human prompt @\($r.n)" else empty end),
+                  ($r.tools[] | select(($g[0].cat == "read" or $g[0].cat == "edit")
+                      and (.name == "Edit" or .name == "Write" or .name == "MultiEdit" or .name == "NotebookEdit")
+                      and $g[0].path != null and ((.input.file_path // .input.notebook_path) == $g[0].path))
+                    | "edit of the same file @\($r.n)") ]
+            | "  \($a)→\($b): \(if length == 0 then "nothing in between" else join("; ") end)"))
+  ' "$file"
+  exit 0
+fi
+
+# cost
+jq -nrR --arg path "$file" "$LIB"'
+  def tokens: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0) + (.output_tokens // 0);
+  def breakdown: "input=\(.input_tokens // 0) cache_creation=\(.cache_creation_input_tokens // 0) cache_read=\(.cache_read_input_tokens // 0) output=\(.output_tokens // 0)";
+  def none: if length == 0 then "(none)" else .[] end;
+  records as $rs
+  | [ $rs[] | select(.type == "assistant") ] as $arecs
+  | [ $arecs | group_by(.id // "line:\(.n)")[] | .[0] | select(.usage != null) ] as $msgs
+  | ($msgs | map(.usage) | {input_tokens: (map(.input_tokens // 0) | add // 0),
+      cache_creation_input_tokens: (map(.cache_creation_input_tokens // 0) | add // 0),
+      cache_read_input_tokens: (map(.cache_read_input_tokens // 0) | add // 0),
+      output_tokens: (map(.output_tokens // 0) | add // 0)}) as $sum
+  | ([ $rs[] | select(.human) | {key: (.turn | tostring), value: .n} ] | from_entries) as $turnline
+  | ([ $rs[] | .tools[] ] as $all | [ $rs[] | . as $r | .tools[] | {key: .id, value: {name, n: $r.n, turn: $r.turn}} ] | from_entries) as $byid
+  | "cost: \($path)",
+    "assistant messages: \($msgs | length) (\($arecs | length) records; usage counted once per message.id)",
+    "tokens: \($sum | breakdown) total=\($sum | tokens)",
+    "TOP TURNS BY TOKENS",
+    ([ $msgs | group_by(.turn)[] | {turn: .[0].turn,
+        u: (map(.usage) | {input_tokens: (map(.input_tokens // 0) | add), cache_creation_input_tokens: (map(.cache_creation_input_tokens // 0) | add),
+                           cache_read_input_tokens: (map(.cache_read_input_tokens // 0) | add), output_tokens: (map(.output_tokens // 0) | add)})} ]
+      | sort_by(-(.u | tokens)) | .[0:5]
+      | map("turn \(.turn) (\(if .turn == 0 then "before the first prompt" else "line \($turnline[.turn | tostring])" end)) total=\(.u | tokens) \(.u | breakdown)") | none),
+    "LONGEST TURNS (turn_duration records)",
+    ([ $rs[] | select(.subtype == "turn_duration" and .dur != null) ] | sort_by(-.dur) | .[0:5]
+      | map("turn \(.turn) line \(.n) \(.dur | secs)") | none),
+    "GAPS OVER 10 MINUTES",
+    ([ $rs[] | select(.ts != null) ] as $t
+      | [ range(1; $t | length) as $i | select($t[$i].ts - $t[$i - 1].ts > 600000)
+          | ($t[$i].ts - $t[$i - 1].ts) / 1000 | floor as $s
+          | "line \($t[$i - 1].n) -> line \($t[$i].n): \($s / 60 | floor)m\($s % 60 | if . < 10 then "0\(.)" else tostring end)s" ] | none),
+    "LARGEST TOOL RESULTS",
+    ([ $rs[] | . as $r | .results[] | {n: $r.n, bytes, t: $byid[.id]} ] | sort_by(-.bytes) | .[0:10]
+      | map("line \(.n) bytes=\(.bytes) tool=\(.t.name // "?") tool_use_line=\(.t.n // "?") turn=\(.t.turn // "?")") | none),
+    "COMPACTIONS",
+    ([ $rs[] | select(.compaction) | if .cm != null
+        then "line \(.n) trigger=\(.cm.trigger // "?") preTokens=\(.cm.preTokens // "?") postTokens=\(.cm.postTokens // "?")"
+        else "line \(.n) compaction summary record" end ] | none)
+' "$file"
+
+# Subagents: Claude Code keeps them beside the transcript as
+# <session>/subagents/agent-*.jsonl, each with a .meta.json naming its
+# description and the Agent tool_use that dispatched it.
+echo "SUBAGENTS"
+subdir="${file%.jsonl}/subagents"
+found=0
+if [ -d "$subdir" ]; then
+  for sub in "$subdir"/agent-*.jsonl; do
+    [ -e "$sub" ] || continue
+    found=1
+    meta="${sub%.jsonl}.meta.json"
+    desc="?"; use_id=""
+    if [ -r "$meta" ]; then
+      desc=$(jq -r '.description // "?"' "$meta" 2>/dev/null | cut -c1-120)
+      use_id=$(jq -r '.toolUseId // ""' "$meta" 2>/dev/null)
+    fi
+    dispatch=$(jq -nrR --arg id "$use_id" "$LIB"'
+      records | map(. as $r | .tools[] | select(.id == $id) | "\($r.n) \($r.turn)") | .[0] // "? ?"' "$file")
+    stats=$(jq -nrR "$LIB"'
+      def tokens: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0) + (.output_tokens // 0);
+      records as $rs
+      | [ $rs[] | select(.type == "assistant") ] | group_by(.id // "line:\(.n)") | map(.[0] | select(.usage != null)) as $m
+      | [ $rs[] | .ts | select(. != null) ] as $ts
+      | "messages=\($m | length) total=\($m | map(.usage | tokens) | add // 0) duration=\(if ($ts | length) > 1 then ($ts | max - min) | secs else "?" end)"' "$sub")
+    printf '%s description="%s" dispatched_line=%s turn=%s %s\n' \
+      "$(basename "$sub")" "$desc" "${dispatch% *}" "${dispatch#* }" "$stats"
+  done
+fi
+[ "$found" -eq 1 ] || echo "(none)"

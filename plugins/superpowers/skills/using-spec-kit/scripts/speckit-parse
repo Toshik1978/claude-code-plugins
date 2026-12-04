@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+#
+# speckit-parse <tasks.md>
+#
+# Reads a Spec Kit tasks.md and prints one JSON object on stdout:
+#   {"phases":[{"n":1,"title":"…","goal":"…","acceptance":"…",
+#               "tasks":[{"ids":["T010","T012"],"checked":false,"parallel":true,
+#                         "deps":["T013"],"text":"…","lines":["- [ ] T010 …", …],
+#                         "detail":["- …", …],
+#                         "parts":[{"id":"T010","checked":false,"parallel":true,"deps":[],
+#                                   "text":"…","lines":[…],"detail":[…]}, …]}]}],
+#    "checked":{"T001":false,…}}
+# Only lines under a "## Phase N: …" heading count (N may be dotted, as in older
+# templates' "Phase 3.1", and is then a string); any other "## " heading ends
+# the phase. A task ID is T and digits with an optional letter suffix (T010a). Test tasks (under "### Tests …", or whose text opens with
+# "Contract/Integration/Unit/E2E test") fold into the last non-test task of the
+# same phase — superpowers writes every task test-first, so a tests-only task
+# could never close green, and Spec Kit puts a story's tests ahead of the
+# implementation they exercise, so only its last task can make them pass. The
+# folded task's ids, lines and checked cover the tests then that task (its id
+# last); its text, parallel and detail are that task's own; its deps are the
+# union minus its own ids. A same-phase task's dep on a folded test is dropped
+# (the test now lands after it). A phase with only test tasks keeps each as its
+# own task.
+#
+# Lines indented deeper than a task line, up to the next unindented line, are
+# that task's details (blank lines between them do not end them). .lines holds
+# every folded task line with its details, indented relative to the task line;
+# .detail holds the kept task's own details, dedented. .parts holds each folded
+# line on its own (raw deps), so speckit-import can split a group that beads
+# made under an older grouping already cover in part.
+#
+# Exit codes: 0 parsed; 1 bad usage or unreadable file.
+
+set -u
+
+[ $# -eq 1 ] || { echo "usage: speckit-parse <tasks.md>" >&2; exit 1; }
+[ -r "$1" ] || { echo "speckit-parse: cannot read $1" >&2; exit 1; }
+
+# awk flattens the markdown into tab-separated records; jq assembles and folds.
+#   P <n> <title> | G <n> <goal> | I <n> <independent test> | C <n> <checkpoint>
+#   T <n> <id> <checked> <parallel> <is_test> <deps,csv> <text> <line>
+#   L <n> <detail line, relative to its task line's indent>
+awk '
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+{ gsub(/\t/, " "); sub(/\r$/, "") }
+/^## / {
+  intask = 0
+  if (match($0, /^## Phase [0-9]+(\.[0-9]+)*:/)) {
+    phase = substr($0, 10, RLENGTH - 10)
+    in_tests = 0
+    print "P\t" phase "\t" trim(substr($0, RLENGTH + 1))
+  } else { phase = "" }
+  next
+}
+phase == "" { next }
+/^[ ]*$/ { next }
+/^[ ]*- \[[ xX]\] T[0-9]+[a-z]?([ ]|$)/ {
+  match($0, /^[ ]*/); indent = RLENGTH; intask = 1
+  line = trim($0)
+  checked = (substr(line, 4, 1) != " ") ? 1 : 0
+  rest = substr(line, 7)
+  id = rest; sub(/[ ].*$/, "", id)
+  text = trim(substr(rest, length(id) + 1))
+  parallel = 0
+  if (text ~ /^\[P\]/) { parallel = 1; text = trim(substr(text, 4)) }
+  body = text; sub(/^\[US[0-9]+\][ ]*/, "", body)
+  is_test = in_tests || (tolower(body) ~ /^(contract|integration|unit|e2e|end-to-end) tests?( |$)/)
+  deps = ""
+  if (match(text, /depends on T[0-9]+[a-z]?([ ]*,[ ]*T[0-9]+[a-z]?)*/)) {
+    deps = substr(text, RSTART + 11, RLENGTH - 11); gsub(/[ ]/, "", deps)
+  }
+  print "T\t" phase "\t" id "\t" checked "\t" parallel "\t" is_test "\t" deps "\t" text "\t" line
+  next
+}
+intask && match($0, /^[ ]+/) && RLENGTH > indent {
+  v = substr($0, indent + 1); sub(/[ ]+$/, "", v); print "L\t" phase "\t" v; next
+}
+{ intask = 0 }
+/^### / { in_tests = (tolower($0) ~ /^### tests( |$)/); next }
+/^\*\*(Purpose|Goal)\*\*:/   { v = $0; sub(/^\*\*[A-Za-z]+\*\*:[ ]*/, "", v);       print "G\t" \
+phase "\t" v; next }
+/^\*\*Independent Test\*\*:/ { v = $0; sub(/^\*\*Independent Test\*\*:[ ]*/, "", v); print "I\t" \
+phase "\t" v; next }
+/^\*\*Checkpoint\*\*:/       { v = $0; sub(/^\*\*Checkpoint\*\*:[ ]*/, "", v);       print "C\t" \
+phase "\t" v; next }
+' "$1" | jq -R -s '
+  split("\n") | map(select(length > 0) | split("\t"))
+  | reduce .[] as $r ({phases: []};
+      if   $r[0] == "P" then .phases += [{n: ($r[1] | if test("[.]") then . else tonumber end), title: $r[2], goal: "", itest: "",
+      check: "", raw: []}]
+      elif $r[0] == "G" then .phases[-1].goal  |= (if . == "" then $r[2] else . end)
+      elif $r[0] == "I" then .phases[-1].itest |= (if . == "" then $r[2] else . end)
+      elif $r[0] == "C" then .phases[-1].check |= (if . == "" then $r[2] else . end)
+      elif $r[0] == "T" then .phases[-1].raw += [{
+             id: $r[2], checked: ($r[3] == "1"), parallel: ($r[4] == "1"), test: ($r[5] == "1"),
+             deps: ($r[6] | split(",") | map(select(length > 0))), text: $r[7], line: $r[8], more: []}]
+      elif $r[0] == "L" then .phases[-1].raw[-1].more += [$r[2]]
+      else . end)
+  | .checked = ([.phases[].raw[] | {key: .id, value: .checked}] | from_entries)
+  | def dedent: (map(match("^ *").length) | min // 0) as $n | map(.[$n:]);
+    def part: {id, checked, parallel, deps, text, lines: [.line, .more[]], detail: (.more | dedent)};
+    def single: part as $p | {ids: [.id], checked, parallel, deps, text, lines: $p.lines, detail: $p.detail, parts: [$p]};
+    .phases |= map(
+      .acceptance = (if .itest != "" then .itest else .check end)
+      | [.raw[] | select(.test)] as $tests
+      | [.raw[] | select(.test | not)] as $impl
+      | [$tests[].id] as $tids
+      | .tasks = (if ($impl | length) == 0 or ($tests | length) == 0 then .raw | map(single)
+          else ($impl[:-1] | map(single | .deps |= map(select(. as $d | $tids | index($d) | not))))
+             + [($tests + [$impl[-1]]) as $g | [$g[].id] as $ids | {
+                  ids: $ids, checked: ([$g[].checked] | all), parallel: $impl[-1].parallel,
+                  deps: ([$g[].deps[]] | unique | map(select(. as $d | $ids | index($d) | not))),
+                  text: $impl[-1].text, lines: [$g[] | .line, .more[]], detail: ($impl[-1].more | dedent),
+                  parts: [$g[] | part]}]
+          end)
+      | del(.raw, .itest, .check))
+'

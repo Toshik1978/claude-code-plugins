@@ -1,0 +1,15 @@
+{
+  "repo": "acme/webapp",
+  "number": 41,
+  "title": "build(deps): bump lodash from 4.17.20 to 4.18.0",
+  "url": "https://github.com/acme/webapp/pull/41",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "statusCheckRollup": [
+    { "__typename": "CheckRun", "name": "test",  "status": "COMPLETED", "conclusion": "SUCCESS" },
+    { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS" }
+  ],
+  "commits": [
+    { "messageBody": "Bumps lodash from 4.17.20 to 4.18.0.\n\n---\nupdated-dependencies:\n- dependency-name: lodash\n  dependency-version: 4.18.0\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n\nSigned-off-by: dependabot[bot] <support@github.com>" }
+  ]
+}

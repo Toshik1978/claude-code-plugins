@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Begin one task of a Native (inline) plan execution in a single call: check
+# that the task bead carries an executable brief and a done-test, mark it
+# in_progress, and print BASE — the commit the task's review range and its
+# close-task amend are cut from. One tool call instead of three, because every
+# call in an inline session is a turn that re-reads the whole context.
+#
+# Adapted from obra/superpowers v6.4.1 executing-plans/scripts/task-start,
+# which slices a plan file. Here the brief is the task bead's `design` field
+# and the done-test its `acceptance_criteria`; the executor reads both with
+# `br show <task-id>`. Nothing about the brief is printed.
+#
+# Usage: task-start TASK_ID
+# Prints: base: <full SHA of HEAD>
+# Exit:   0 started; 2 usage error; otherwise task-brief's status (the bead is
+#         missing or its brief/done-test is empty) — nothing was changed.
+set -euo pipefail
+
+usage() {
+  echo "usage: task-start TASK_ID" >&2
+  exit 2
+}
+
+[ $# -eq 1 ] || usage
+id=$1
+# A task id carries its epic as the root segment (<epic>.<n>[.<m>]); an id with
+# no dot, or one with a slash, is not a task id.
+case "$id" in
+  */*) usage ;;
+  *.*) ;;
+  *) usage ;;
+esac
+
+sdd="$(cd "$(dirname "$0")/../../subagent-driven-development/scripts" && pwd)"
+
+# Resolve BASE first, from the repository sdd-repo names (it refuses one with
+# no commit yet): outside a repo this fails before anything moves.
+repo=$("${BASH:-bash}" "$sdd/sdd-repo" --with-commit)
+base=$(git -C "$repo" rev-parse --verify HEAD)
+
+# Invoke via bash rather than direct exec: some extractors strip exec bits.
+"${BASH:-bash}" "$sdd/task-brief" "$id"
+"${BASH:-bash}" "$sdd/task-brief" "$id" acceptance_criteria
+
+# br narrates the update on stderr; show it only if the update fails.
+rc=0
+out=$(br update "$id" --status in_progress 2>&1) || rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '%s\n' "$out" >&2
+  exit "$rc"
+fi
+echo "base: $base"

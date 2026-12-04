@@ -1,0 +1,16 @@
+{
+  "repo": "acme/webapp",
+  "number": 52,
+  "title": "build(deps): bump lodash and react",
+  "url": "https://github.com/acme/webapp/pull/52",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "statusCheckRollup": [
+    { "__typename": "CheckRun", "name": "test",  "status": "COMPLETED", "conclusion": "SUCCESS" },
+    { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS" }
+  ],
+  "commits": [
+    { "messageBody": "Bumps lodash from 4.17.20 to 4.17.21.\n\n---\nupdated-dependencies:\n- dependency-name: lodash\n  dependency-version: 4.17.21\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n\nSigned-off-by: dependabot[bot] <support@github.com>" },
+    { "messageBody": "Bumps react from 17.0.0 to 18.0.0.\n\n---\nupdated-dependencies:\n- dependency-name: react\n  dependency-version: 18.0.0\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n\nSigned-off-by: dependabot[bot] <support@github.com>" }
+  ]
+}

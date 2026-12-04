@@ -1,0 +1,15 @@
+{
+  "repo": "acme/webapp",
+  "number": 48,
+  "title": "build(deps): bump the npm_and_yarn group across 1 directory with 3 updates",
+  "url": "https://github.com/acme/webapp/pull/48",
+  "mergeable": "MERGEABLE",
+  "mergeStateStatus": "CLEAN",
+  "statusCheckRollup": [
+    { "__typename": "CheckRun", "name": "test",  "status": "COMPLETED", "conclusion": "SUCCESS" },
+    { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS" }
+  ],
+  "commits": [
+    { "messageBody": "Bumps the npm_and_yarn group with 3 updates.\n\n---\nupdated-dependencies:\n- dependency-name: lodash\n  dependency-version: 4.17.21\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n- dependency-name: chalk\n  dependency-version: 5.3.0\n  dependency-type: direct:production\n  update-type: version-update:semver-patch\n- dependency-name: react\n  dependency-version: 18.0.0\n  dependency-type: direct:production\n  update-type: version-update:semver-major\n\nSigned-off-by: dependabot[bot] <support@github.com>" }
+  ]
+}
