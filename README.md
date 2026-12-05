@@ -14,6 +14,7 @@ marketplace manifest plus the plugins themselves (a monorepo layout).
 | [`team-review`](./plugins/team-review) | Reviews anything — a diff, a spec, a plan, a design — with a team of four independent reviewers (Product Manager, UX Specialist, Architect, Tech Lead) and reconciles their verdicts. |
 | [`model-guard`](./plugins/model-guard) | Allows agent-chosen subagents and workflow agents only on approved models (`haiku`, `sonnet`, `opus`): Fable and any future tier are redirected to `opus` unless you opt in. |
 | [`obsidian-vault`](./plugins/obsidian-vault) | Keeps an LLM-maintained Obsidian vault consistent: ingest, query, lint and log skills, plus `vault-check` (frontmatter, links, anchors, index coverage, tables) for Claude Code, pre-commit and CI. |
+| [`push-guard`](./plugins/push-guard) | Asks you before every `git push` and every `gh pr create`, `ready` or `merge`, however the command is spelled, and refuses force pushes without a lease and bulk or delete pushes. |
 | [`superpowers`](./plugins/superpowers) | A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode. |
 
 ## Install

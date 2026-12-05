@@ -1,0 +1,18 @@
+{
+  "name": "push-guard",
+  "description": "Asks the owner before every git push and every gh pr create, ready or merge, however the command is spelled, and refuses force pushes without a lease and bulk or delete pushes.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Anton Krivenko",
+    "url": "https://github.com/Toshik1978"
+  },
+  "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/push-guard",
+  "license": "MIT",
+  "keywords": [
+    "git",
+    "push",
+    "guard",
+    "hooks",
+    "permissions"
+  ]
+}
