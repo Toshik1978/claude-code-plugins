@@ -11,12 +11,14 @@ past. A hook can't be.
 
 - Any `git push`, including branch, tag, `--tags`, `--force-with-lease` and `--dry-run`. A dry run
   still contacts the remote.
-- `gh pr create`, `gh pr ready` and `gh pr merge`, with or without `gh`'s own options in front
-  (`gh -R owner/repo pr merge 5`).
+- `gh pr create` (or its alias `gh pr new`), `gh pr ready` and `gh pr merge`, with or without `gh`'s
+  own options in front (`gh -R owner/repo pr merge 5`).
 - A push hidden in other spellings: wrappers (`timeout`, `env`, `nice`, `nohup`, `xargs`, `sudo`,
   …), `VAR=value` prefixes, subshells and groups, `if … then`, `eval`, a path to the binary, quoted
   or escaped words (`\git`, `git pu"sh"`), git options before the subcommand (`git -C dir push`), and
   an alias defined on the spot (`git -c alias.p=push p`).
+- A push or PR inside command substitution (`PR_URL=$(gh pr create --fill)`, backticks), or after
+  a heredoc or comment whose text holds an apostrophe.
 - A nested shell (`sh -c`, `bash -c`, `zsh -c`) whose text names git and push, or gh and pr. The
   hook can't tell which words inside it will run, so it asks.
 

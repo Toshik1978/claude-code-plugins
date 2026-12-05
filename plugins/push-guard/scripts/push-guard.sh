@@ -55,8 +55,8 @@ verdict=$(hook_segments | awk '
     else print "ask" }')
 
 case "$verdict" in
-  *"deny force"*) hook_deny 'A force push needs a lease: use `git push --force-with-lease`, which refuses to overwrite a branch that moved since you last fetched it. A `+refspec` is a force too.' ;;
-  *"deny bulk"*) hook_deny '`--mirror`, `--all`, `--delete`, `--prune`, `-d` and `:branch` push or delete refs in bulk. Push the one branch you mean, by name.' ;;
+  (*"deny force"*) hook_deny 'A force push needs a lease: use `git push --force-with-lease`, which refuses to overwrite a branch that moved since you last fetched it. A `+refspec` is a force too.' ;;
+  (*"deny bulk"*) hook_deny '`--mirror`, `--all`, `--delete`, `--prune`, `-d` and `:branch` push or delete refs in bulk. Push the one branch you mean, by name.' ;;
 esac
 
 # Opening, readying or merging a pull request publishes too. `gh` takes its own options in front of
@@ -69,10 +69,10 @@ pr=$(hook_segments | awk '
       if ($i == "-R" || $i == "--repo" || $i == "--hostname") { i++; continue }
       if (substr($i, 1, 1) == "-") { continue }
       w = w " " $i; n++ }
-    if (w == " pr create" || w == " pr merge" || w == " pr ready") { print } }')
+    if (w == " pr create" || w == " pr new" || w == " pr merge" || w == " pr ready") { print } }')
 
 case "$verdict" in
-  *ask*) hook_ask 'Publishing to the remote. Approve to push; decline to keep working locally.' ;;
+  (*ask*) hook_ask 'Publishing to the remote. Approve to push; decline to keep working locally.' ;;
 esac
 [ -n "$pr" ] && hook_ask 'Opening, readying or merging a pull request. Approve to go ahead; decline to leave it as it is.'
 

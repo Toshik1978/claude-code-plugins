@@ -130,6 +130,31 @@ check "bulk refusal names --mirror" reason_has '--mirror'
 decide "$(payload 'git push origin feat/x')"
 check "push ask names the remote" reason_has 'remote'
 
+echo "Command substitution is judged on its own"
+row ask 'PR_URL=$(gh pr create --fill)'
+row ask 'out=$(git push origin main 2>&1); echo "$out"'
+row ask 'echo "$(git push origin main 2>&1)"'
+row ask 'echo `git push`'
+row ask 'echo $(echo $(git push))'
+row deny 'echo "$(git push -f)"'
+row allow 'git commit -m "$(printf "fix: push later")"'
+
+echo "Heredoc bodies and comments do not hide what follows"
+row ask "$(printf 'git commit -F- <<%sEOF%s\nDon%st crash on empty input\nEOF\ngit push origin main' "'" "'" "'")"
+row ask "$(printf 'cat > notes.md <<EOF\nIt%ss a note\nEOF\ngit push -u origin feat/x' "'")"
+row ask "$(printf 'cat > notes.md <<-EOF\n\tIt%ss a note\n\tEOF\ngit push' "'")"
+row ask "$(printf '# Let%ss publish now\ngit push origin main' "'")"
+row ask "$(printf 'bash <<EOF\ngit status; git push\nEOF')"
+row allow "$(printf 'git commit -F- <<%sEOF%s\nDon%st push yet\nEOF' "'" "'" "'")"
+row allow 'true # ; git push'
+row ask 'git push origin feat#1'
+
+echo "gh aliases"
+row ask 'gh pr new --fill'
+
+echo "Every case pattern opens with ( so the script survives inside a \$( on bash 3.2"
+check_not "no case pattern without its opening (" grep -nE '^[[:space:]]*\*.*\)[[:space:]]' "$HOOK"
+
 echo "A refspec is data"
 probe="$WORK/PWNED"
 row ask "git push origin 'x;touch\${IFS}$probe;y:main'"

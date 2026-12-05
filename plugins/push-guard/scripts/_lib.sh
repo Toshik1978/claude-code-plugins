@@ -9,17 +9,67 @@ command -v jq >/dev/null 2>&1 || exit 0 # Fail open: without jq the payload cann
 # An operator inside quotes is text, not a command boundary: a commit message that quotes a push
 # must not read as one. Walk the command tracking quote state and cut only on an unquoted ; & | or
 # newline; each segment keeps its own arguments verbatim.
-split='{ s = s sep $0; sep = "\n" }
-END { for (i = 1; i <= length(s); i++) { c = substr(s, i, 1)
-        if (q != "\047" && c == "\\") { c = substr(s, ++i, 1)
-                                        if (c == "\n") continue   # a line continuation joins to nothing
-                                        seg = seg "\\" }
-        else if (q == "") { if (c == "\042" || c == "\047") q = c
-                            else if (index(";&|\n", c)) { print seg; seg = ""; continue } }
-        else if (c == q) q = ""
-        if (c == "\n") c = " "   # quoted, or it would have been a cut: one segment, one line
-        seg = seg c }
-      print seg }'
+#
+# Three things the shell does not read as quotes would otherwise swallow the rest of the command
+# into one long "quoted" string, and any push after them with it:
+# - A comment: an unquoted `#` at the start of a word runs to the end of its line. `# Let's go`
+#   holds an apostrophe that opens nothing.
+# - A heredoc body: the lines after `<<WORD` up to the line `WORD` are input, not shell syntax, so
+#   an apostrophe there (`Don't …`) opens nothing either. Each body line is still cut on its own,
+#   because a body fed to a shell (`bash <<EOF`) is commands.
+# - A quote still open at the end: the shell would refuse the whole command, so reaching the end
+#   inside a quote means this walk misread something. Cut the text again with quotes ignored.
+#
+# Command substitution runs its own command: `PR_URL=$(gh pr create)` opens a pull request whatever
+# the outer word is. Each `$(` and backtick is cut once more from just inside it to its close, as
+# extra segments beside the outer ones. The scan for them ignores quoting, so a substitution
+# written inside single quotes is judged too: a false prompt at worst, never a missed push.
+#
+# awk strings here spell a double quote \042 and a single quote \047: this whole program sits
+# inside single quotes in the shell.
+split='
+function strip(w,   o, k, ch) { o = ""
+  for (k = 1; k <= length(w); k++) { ch = substr(w, k, 1); if (ch != "\042" && ch != "\047" && ch != "\\") o = o ch }
+  return o }
+function cut(t, stop, nq,   n, i, c, q, seg, depth, hq, hdash, hn, hd, body, j, line, d, k, w, dash, p) {
+  n = length(t); q = ""; seg = ""; depth = 0; hn = 0; hd = 1; body = 0
+  for (i = 1; i <= n; i++) {
+    if (body) {
+      j = index(substr(t, i), "\n"); line = j ? substr(t, i, j - 1) : substr(t, i)
+      i += length(line)
+      d = line; if (hdash[hd]) sub(/^\t+/, "", d)
+      if (d == hq[hd]) { if (++hd > hn) body = 0; continue }
+      cut(line, "", 0); continue }
+    c = substr(t, i, 1)
+    if (q != "\047" && c == "\\") { c = substr(t, ++i, 1)
+                                    if (c == "\n") continue   # a line continuation joins to nothing
+                                    seg = seg "\\" }
+    else if (q == "") {
+      if (stop == "`" && c == "`") break
+      if (stop == ")" && c == "(") depth++
+      if (stop == ")" && c == ")") { if (depth == 0) break; depth-- }
+      if (!nq && (c == "\042" || c == "\047")) q = c
+      else if (c == "#" && (seg == "" || substr(seg, length(seg), 1) ~ /[ \t(]/)) {
+        j = index(substr(t, i), "\n"); if (!j) break; i += j - 2; continue }
+      else if (c == "<" && substr(t, i, 2) == "<<" && substr(t, i + 2, 1) != "<") {
+        k = i + 2; dash = 0; if (substr(t, k, 1) == "-") { dash = 1; k++ }
+        while (substr(t, k, 1) ~ /[ \t]/) k++
+        w = ""; while (k <= n && substr(t, k, 1) !~ /[ \t\n;&|<>()]/) w = w substr(t, k++, 1)
+        w = strip(w); if (w != "") { hq[++hn] = w; hdash[hn] = dash }
+        seg = seg "<<"; i++; continue }
+      else if (index(";&|\n", c)) { print seg; seg = ""; if (c == "\n" && hd <= hn) body = 1; continue } }
+    else if (c == q) q = ""
+    if (c == "\n") c = " "   # quoted, or it would have been a cut: one segment, one line
+    seg = seg c }
+  print seg
+  if (q != "" && stop == "" && !nq) cut(t, "", 1) }
+{ s = s sep $0; sep = "\n" }
+END { cut(s, "", 0)
+      t = s; ticks = 0
+      while ((p = match(t, /\$\(|`/)) > 0) {
+        t = substr(t, p + RLENGTH)
+        if (RLENGTH == 2) cut(t, ")", 0)
+        else if (ticks++ % 2 == 0) cut(t, "`", 0) } }'
 
 # Quoting and escaping are how a token is SPELLED, not what it says: `\git`, `"git"`, `gi\t` and
 # `git pu"sh"` all reach git and push, while a matcher comparing bare words sees strings that equal
