@@ -1127,7 +1127,7 @@ size_the_work_routes_spec_kit_repos() {
   printf '%s' "$s" | grep -qF '**Spec Kit repos.**' || { echo '       no Spec Kit paragraph'; return 1; }
   printf '%s' "$s" | grep -qF 'bash ../using-spec-kit/scripts/speckit-detect' || { echo '       not gated on speckit-detect'; return 1; }
   printf '%s' "$s" | grep -qF 'invoke superpowers:using-spec-kit' || { echo '       no hand-off'; return 1; }
-  printf '%s' "$s" | grep -qF 'outside a Spec Kit repo; in one, the **Spec Kit repos.** paragraph above governs the upgrade' || { echo '       no upgrade clarification'; return 1; }
+  printf '%s' "$s" | tr '\n' ' ' | tr -s ' ' | grep -qF 'In a Spec Kit repo, read [references/spec-kit.md](references/spec-kit.md) and follow it instead.' || { echo '       no upgrade clarification'; return 1; }
 }
 # The Spec Kit routing details live in brainstorming's references/spec-kit.md; the
 # Spec Kit paragraph (read at sizing) and the step-up paragraph (read when a small

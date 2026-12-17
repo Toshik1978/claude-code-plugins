@@ -22,10 +22,10 @@ epic) and the instruction to use superpowers:subagent-driven-development
 end to end. The orchestrator dispatches its own implementers and
 reviewers per that skill's Model Selection; progress lives in beads and
 the workspace on disk, so nothing is lost to the extra layer. Its final
-message must carry the "Rulings I made" list — the roll-up that skill's
-Finish step reads back from the bead comments — verbatim: that list is
-how the decisions reach your human partner, and you relay it, not
-summarize it.
+message must carry the "Rulings I made" and "Deferred minors" lists — the
+roll-up that skill's Finish step reads back from the bead comments —
+verbatim: those lists are how the decisions reach your human partner, and
+you relay them, not summarize them.
 
 Do this only for a whole plan. Nesting a single task's dispatch buys
 nothing and adds a seat.

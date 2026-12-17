@@ -128,6 +128,9 @@ superpowers:using-git-worktrees to create one or verify the existing one.
 Never start implementation on a main/master branch without your human
 partner's explicit consent.
 
+Before anything below, read
+[references/branch-guard.md](references/branch-guard.md) and follow it.
+
 Conversation memory does not survive compaction. In real sessions,
 controllers that lost their place have re-dispatched entire completed task
 sequences — the single most expensive failure observed. Beads is the durable

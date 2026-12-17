@@ -12,7 +12,7 @@ tests and keeps the full output in the workspace; if they fail it prints the
 tail, and — only if they pass — it closes the task through
 `../subagent-driven-development/scripts/close-task`, which lands the closed
 bead inside the task's own commit, then records provenance on the bead:
-`commits <base7>..<head7>, tests: <command> → <result>`. On success that
+`commits <base7>..<head7>, tests: <command> → exit 0 — <last line>`. On success that
 line, printed as `recorded: …`, is all it prints.
 
 Make task-done the only tool call of its message: its result decides what comes next.

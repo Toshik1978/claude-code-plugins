@@ -202,11 +202,19 @@ session_start_injects_with_an_empty_path() {
   printf '%s' "$out" | jq -e '.hookSpecificOutput.additionalContext | contains("using-superpowers")' > /dev/null
 }
 check     "session-start injects the bootstrap with an empty PATH" session_start_injects_with_an_empty_path
-# Upstream v7.0.2: no command substitution in the hook — each one forks, and a
-# fork costs tens of milliseconds under Git Bash.
+# Upstream v7.0.2: no command substitution in the hook under bash — each one forks,
+# and a fork costs tens of milliseconds under Git Bash. Since v7.1.0 the hook is POSIX
+# sh, and the one substitution left is the carriage return for a shell without printf -v.
 session_start_has_no_command_substitution() {
-  ! grep -v '^[[:space:]]*#' "$SESSION_START" | grep -qF '$('
+  ! grep -v '^[[:space:]]*#' "$SESSION_START" | grep -vF "cr=\$(printf '\\r' 2>/dev/null || true)" | grep -qF '$('
 }
+session_start_injects_under_posix_sh() {
+  local sh_bin; sh_bin="$(command -v dash || command -v sh)"
+  [ "$(sed -n 1p "$SESSION_START")" = '#!/bin/sh' ] || { echo '       not a sh script'; return 1; }
+  env -i PATH= CLAUDE_PLUGIN_ROOT="$PLUGIN_DIR" "$sh_bin" "$SESSION_START" \
+    | jq -e '.hookSpecificOutput.additionalContext | contains("using-superpowers")' > /dev/null
+}
+check     "session-start injects the bootstrap under a POSIX sh"   session_start_injects_under_posix_sh
 check     "session-start runs no command substitution"             session_start_has_no_command_substitution
 # Upstream v7.0.2: a skill's pressure-test scenarios are not installed beside it,
 # where an agent mid-task could find them.
@@ -1209,7 +1217,7 @@ task_done_closes_and_records() {
   local out; out="$(td "$TD1" ccp-td.1.1 "$TD1_BASE" -- sh -c 'echo running; echo "3 passed"')" || return 1
   [ "$(jq -r '.[0].status' "$ISSUES/ccp-td.1.1.json" 2>/dev/null)" = "closed" ] || { echo '       not closed'; return 1; }
   [ "$(git -C "$TD1" rev-list --count HEAD)" = "2" ] || { echo '       history grew'; return 1; }
-  local want; want="commits $(git -C "$TD1" rev-parse --short=7 "$TD1_BASE")..$(git -C "$TD1" rev-parse --short=7 HEAD), tests: sh -c 'echo running; echo \"3 passed\"' → 3 passed"
+  local want; want="commits $(git -C "$TD1" rev-parse --short=7 "$TD1_BASE")..$(git -C "$TD1" rev-parse --short=7 HEAD), tests: sh -c 'echo running; echo \"3 passed\"' → exit 0 — 3 passed"
   [ "$(comments_of ccp-td.1.1)" = "$want" ] || { printf '       comment: %s\n       wanted:  %s\n' "$(comments_of ccp-td.1.1)" "$want"; return 1; }
   printf '%s' "$out" | grep -qF '3 passed' || { echo '       did not print the tail'; return 1; }
 }
@@ -1242,7 +1250,7 @@ task_done_passes_close_task_refusal_through() {
 TD4="$(mkclose td4)"; TD4_BASE="$(git -C "$TD4" rev-parse HEAD)"
 task_done_passes_close_task_exit_two_through() {
   exits_with 2 td "$TD4" ccp-td.1.4 "$TD4_BASE" -- true || return 1
-  comments_of ccp-td.1.4 | grep -qF 'tests: true → (no output)' \
+  comments_of ccp-td.1.4 | grep -qF 'tests: true → exit 0 (no output)' \
     || { printf '       comment: %s\n' "$(comments_of ccp-td.1.4)"; return 1; }
 }
 
@@ -1282,7 +1290,7 @@ task_done_bounds_a_carriage_return_progress_line() {
     || return 1
   local c; c="$(comments_of ccp-td.1.21)"
   [ "${#c}" -lt 600 ] || { printf '       comment is %s chars\n' "${#c}"; return 1; }
-  printf '%s' "$c" | grep -q '→ 5 passed$' || { printf '       comment: %.300s\n' "$c"; return 1; }
+  printf '%s' "$c" | grep -q '→ exit 0 — 5 passed$' || { printf '       comment: %.300s\n' "$c"; return 1; }
 }
 # One plain long last line is capped too.
 TD22="$(mkclose td22)"; TD22_BASE="$(git -C "$TD22" rev-parse HEAD)"
@@ -2565,11 +2573,11 @@ check "final-review model guidance names opus, higher tiers need approval" model
 # the README's "Synced with" line, and the README's account of the divergences
 # the fork keeps (brainstorming's sizes re-mapped onto beads, its small change planned like a project).
 UPSTREAM_JSON="$PLUGIN_DIR/.upstream.json"
-sync_is_recorded_as_v7_0_2() {
-  [ "$(jq -r '.tag' "$UPSTREAM_JSON")" = "v7.0.2" ] || { echo '       .upstream.json tag'; return 1; }
-  [ "$(jq -r '.commit' "$UPSTREAM_JSON")" = "22f0b463e7a5e579904dd6211a520321035526f7" ] || { echo '       .upstream.json commit'; return 1; }
-  [ "$(jq -r '.synced' "$UPSTREAM_JSON")" = "2026-11-14" ] || { echo '       .upstream.json synced'; return 1; }
-  grep -qF 'Synced with upstream **v7.0.2**' "$PLUGIN_DIR/README.md" || { echo '       README sync line'; return 1; }
+sync_is_recorded_as_v7_1_0() {
+  [ "$(jq -r '.tag' "$UPSTREAM_JSON")" = "v7.1.0" ] || { echo '       .upstream.json tag'; return 1; }
+  [ "$(jq -r '.commit' "$UPSTREAM_JSON")" = "522986dabe61efd8bee711a6ffe30df679cf6195" ] || { echo '       .upstream.json commit'; return 1; }
+  [ "$(jq -r '.synced' "$UPSTREAM_JSON")" = "2026-12-17" ] || { echo '       .upstream.json synced'; return 1; }
+  grep -qF 'Synced with upstream **v7.1.0**' "$PLUGIN_DIR/README.md" || { echo '       README sync line'; return 1; }
   grep -qF 'task-done' "$PLUGIN_DIR/README.md" && grep -qF 'diagnosing-superpowers' "$PLUGIN_DIR/README.md" \
     || { echo '       README does not describe Native-on-beads and the diagnosis skill'; return 1; }
   grep -qF "Brainstorming's sizes map onto beads" "$PLUGIN_DIR/README.md" \
@@ -2580,7 +2588,7 @@ root_readme_matches_the_marketplace() {
   local d; d="$(jq -r '.plugins[] | select(.name == "superpowers") | .description' "$MARKETPLACE")"
   grep -qF "| $d |" "$REPO_ROOT/README.md"
 }
-check "the sync is recorded as v7.0.2 everywhere"          sync_is_recorded_as_v7_0_2
+check "the sync is recorded as v7.1.0 everywhere"          sync_is_recorded_as_v7_1_0
 check "the root README row matches the marketplace entry" root_readme_matches_the_marketplace
 # The README's account of a small change follows brainstorming: planned like a
 # project (short design doc, feature beads, writing-plans); only an opt-out keeps
@@ -3090,7 +3098,7 @@ every_documented_ruling_opens_with_the_marker() {
 # ...and the roll-up must keep filtering on that prefix, or the invariant above
 # guards nothing.
 rollup_filters_on_the_ruling_prefix() {
-  grep -qF 'select(.text | startswith("Ruling:"))' "$SDD_REFS/final-review.md" &&
+  grep -qF 'select(.text | startswith("Ruling:") or startswith("minor (deferred):"))' "$SDD_REFS/final-review.md" &&
     sdd_points_at '## Final Review' final-review.md
 }
 
@@ -3704,10 +3712,11 @@ $WS_SKILL|**Personal skills live in \`~/.claude/skills/\`.**
 $WS_SKILL|## Before Moving to the Next Skill
 $WS_SKILL|Batching untested skills hides which one caused a failure
 $WS_SKILL|Track each checklist item below as a todo.
-$WS_SKILL|- [ ] Name uses only lowercase letters, numbers, hyphens
-$WS_SKILL|\`name\` (max 64 chars) and \`description\` (max 1024 chars) fields
-$WS_REFS/discovery.md|- \`name\`: at most 64 characters; \`description\`: at most 1024 characters
-$WS_REFS/discovery.md|- \`name\`: lowercase letters, numbers, and hyphens only
+$WS_SKILL|- [ ] \`name\` uses only lowercase letters, digits, and hyphens
+$WS_SKILL|(\`description\` max 1024 chars;
+$WS_REFS/discovery.md|- \`name\`: Max 64 characters; lowercase letters, digits, and hyphens only
+$WS_REFS/discovery.md|- \`description\`: Max 1,024 characters;
+$WS_REFS/discovery.md|keep every \`SKILL.md\` under 20,000 bytes
 $WS_REFS/discovery.md|name: skill-name-with-hyphens
 $WS_REFS/discovery.md|### 4. Token Efficiency
 $WS_REFS/discovery.md|Check \`wc -w\` before and after an edit.
@@ -3761,16 +3770,20 @@ bs_lays_out_the_approaches() {
     || { echo '       no Red Flag row for the approaches'; return 1; }
   ! grep -qF '**Think wide privately.**' "$BRAINSTORM" || { echo '       Think wide privately survived'; return 1; }
 }
-# The skip offer belongs to "They didn't" alone: someone who asked for the
-# conversation is not offered a way out of it.
+# Since v7.1.0 the way out is the agent's own design, offered whole, and it belongs to
+# "They didn't" alone: someone who asked for the conversation gets the question only.
 bs_skip_offer_only_when_they_didnt() {
-  local offer="Or if you'd rather I just dive in, say so"
+  local offer="end with the design you'd build if it were your call"
   bs_between '^- \*\*They didn.t:\*\*' '^$' | tr '\n' ' ' | tr -s ' ' | grep -qF "$offer" \
     || { echo '       no skip offer under They didn'"'"'t'; return 1; }
   [ "$(tr '\n' ' ' < "$BRAINSTORM" | tr -s ' ' | grep -oF "$offer" | wc -l | tr -d ' ')" = 1 ] \
     || { echo '       the skip offer appears more than once'; return 1; }
-  ! bs_between '^- \*\*They asked for it\*\*' '^- \*\*They didn' | grep -qF 'dive in' \
-    || { echo '       They asked for it offers the skip'; return 1; }
+  bs_between '^- \*\*They asked for it\*\*' '^- \*\*They didn' | grep -qF 'end there' \
+    || { echo '       They asked for it does not end at the question'; return 1; }
+  ! grep -rqF "I just dive in" "$PLUGIN_DIR/skills/brainstorming" || { echo '       the pre-v7.1 skip offer survives'; return 1; }
+  bs_between '^- \*\*They didn.t:\*\*' '^$' | tr '\n' ' ' | tr -s ' ' | grep -qF 'write the short design doc into the epic as you stated it and go on to the plan' \
+    || { echo '       their yes to that design does not lead to the epic and the plan'; return 1; }
+  grep -qF '"If I were designing this myself, I would..."' "$BS_REFS/first-message.md" || { echo '       first-message.md does not say how to write it'; return 1; }
 }
 # Upstream's ordered list, with the fork's one alternative and Spec Kit exception.
 bs_orders_the_steps_before_implementing() {
@@ -3820,6 +3833,8 @@ bs_no_inline_small_change_path() {
 bs_step_up_rule() {
   local s; s="$(section_of "$BRAINSTORM" '## Size the Work' '<HARD-GATE>' | tr '\n' ' ' | tr -s ' ')"
   printf '%s' "$s" | grep -qF 'Nothing steps down mid-task.' || { echo '       no step-down rule'; return 1; }
+  printf '%s' "$s" | grep -qF '](references/stepping-up.md)' || { echo '       no pointer to stepping-up.md'; return 1; }
+  s="$(tr '\n' ' ' < "$BS_REFS/stepping-up.md" | tr -s ' ')"
   printf '%s' "$s" | grep -qF 'the builder check included' || { echo '       step-up skips the builder check'; return 1; }
   printf '%s' "$s" | grep -qF 'Once task beads exist, stepping up also re-plans' || { echo '       no re-plan'; return 1; }
   printf '%s' "$s" | grep -qF -- '--reason="superseded by the stepped-up spec"' || { echo '       obsolete tasks not closed'; return 1; }
@@ -3828,7 +3843,7 @@ bs_step_up_rule() {
 # close-epic refuses on an open child, so the step-up closes it, and writing-plans
 # adds tasks only for the new scope when the epic already has task beads.
 bs_step_up_closes_emptied_features() {
-  local s; s="$(section_of "$BRAINSTORM" '## Size the Work' '<HARD-GATE>' | tr '\n' ' ' | tr -s ' ')"
+  local s; s="$(tr '\n' ' ' < "$BS_REFS/stepping-up.md" | tr -s ' ')"
   printf '%s' "$s" | grep -qF 'If that leaves a feature with no open task, close it with `close-feature` (`br close` if it has no commits).' \
     || { echo '       the step-up leaves an emptied feature open'; return 1; }
 }
@@ -3907,7 +3922,8 @@ $BS_BEADS|Nothing created here is thrown away.
 $BS_BEADS|br update <epic-id> --status in_progress
 $BS_REFS/first-message.md|**They've already said what they want** (a spec, a plan, a detailed request): aim for about 200 words for the whole message.
 $BS_REFS/first-message.md|Specs are often incomplete, so confirm before you build on one.
-$BS_REFS/first-message.md|**They haven't:** one open question, in their own terms, about the biggest thing their request leaves unsettled.
+$BS_REFS/first-message.md|**They haven't:** if there's a project to read, what you find usually turns a loose request into specific decisions
+$BS_REFS/stepping-up.md|Once task beads exist, stepping up also re-plans
 $BS_REFS/builder-check.md|Sort what the builder asks into three piles:
 $BS_REFS/builder-check.md|**Theirs:** only your human partner can answer it, and the answer changes what gets built.
 $BS_REFS/builder-check.md|That's the only round of questions the check produces. Without a subagent tool, read the spec as that builder yourself.
@@ -3931,7 +3947,7 @@ bs_upstream_reasons() {
   local k bad=0
   for k in skills/brainstorming/references/beads.md skills/brainstorming/references/judged-plan-skip.md \
            skills/brainstorming/references/first-message.md skills/brainstorming/references/builder-check.md \
-           skills/brainstorming/references/spec-kit.md; do
+           skills/brainstorming/references/spec-kit.md skills/brainstorming/references/stepping-up.md; do
     [ "$(jq -r --arg k "$k" '.divergent[$k] // empty | length > 0' "$UPSTREAM_JSON")" = true ] \
       || { printf '       .upstream.json has no reason for %s\n' "$k"; bad=1; }
   done
@@ -3941,7 +3957,7 @@ bs_upstream_reasons() {
 }
 check "brainstorming looks before it asks"                       bs_looks_before_it_asks
 check "brainstorming lays out the approaches in their own message" bs_lays_out_the_approaches
-check "the skip offer is made only when they didn't ask"         bs_skip_offer_only_when_they_didnt
+check "the agent's own design is offered only when they didn't ask"         bs_skip_offer_only_when_they_didnt
 check "brainstorming orders the steps before implementing"       bs_orders_the_steps_before_implementing
 check "a small change is a short design doc, then writing-plans" bs_small_change_row_routes_to_writing_plans
 check "every design doc has an Approaches part"                  bs_every_doc_has_approaches
@@ -4216,7 +4232,8 @@ bs_v702_asks_less() {
   done
   ! printf '%s' "$s" | grep -qF '**Offer recon.**' || { echo '       Offer recon survives'; bad=1; }
   ! printf '%s' "$s" | grep -qF 'Each message ends with one question' || { echo '       the one-question-per-message rule survives'; bad=1; }
-  for t in 'Then, if they haven'"'"'t told you why they want it, even if you can guess, ask about that' \
+  for t in 'say what you take it to be for in a line that starts "I think"' \
+           'If you can'"'"'t tell from either, ask: one question in their own terms' \
            'end with the short design itself' \
            'write the short design doc into the epic as approved'; do
     printf '%s' "$f" | grep -qF -- "$t" || { printf '       first-message.md lacks: %s\n' "$t"; bad=1; }
@@ -4224,6 +4241,86 @@ bs_v702_asks_less() {
   [ "$bad" -eq 0 ]
 }
 check "brainstorming: v7.0.2 asks less and asks why first"   bs_v702_asks_less
+
+# --- upstream v7.1.0 ----------------------------------------------------------------
+# A change shown whole is its own design: no doc, no plan, and so no epic.
+bs_v710_change_shown_whole() {
+  local s row; s="$(tr '\n' ' ' < "$BRAINSTORM" | tr -s ' ')"
+  row="$(grep -E '^\| A change you showed whole \|' "$BRAINSTORM")"
+  printf '%s' "$row" | grep -qF 'no epic' || { echo '       no size row, or it makes an epic'; return 1; }
+  printf '%s' "$s" | grep -qF 'showing it is the design' || { echo '       no show-it-whole rule'; return 1; }
+  printf '%s' "$s" | grep -qF 'A change you showed whole: they approve the change itself, as shown.' || { echo '       the HARD-GATE skips it'; return 1; }
+  printf '%s' "$s" | grep -qF 'A new standalone thing that fits in one file' || { echo '       no one-file rule'; return 1; }
+}
+check "brainstorming: a change shown whole needs a yes, no epic"  bs_v710_change_shown_whole
+
+# Both executors branch before the first edit; run the block they are given.
+BRANCH_GUARD="$SDD_REFS/branch-guard.md"
+executors_point_at_the_branch_guard() {
+  grep -qF '](references/branch-guard.md)' "$PLUGIN_DIR/skills/subagent-driven-development/SKILL.md" &&
+    grep -qF '](../subagent-driven-development/references/branch-guard.md)' "$PLUGIN_DIR/skills/executing-plans/SKILL.md"
+}
+guard_block() { awk '/^```bash$/{p=1;next} /^```$/{p=0} p' "$BRANCH_GUARD" | sed 's/<short-project-slug>/work/'; }
+guard_repo() { # <name> <tip subject>
+  local r="$WORK/$1"
+  git init -q -b main "$r" && git -C "$r" config user.email t@example.com && git -C "$r" config user.name t &&
+    git -C "$r" commit -q --allow-empty -m base && git -C "$r" commit -q --allow-empty -m "$2" && printf '%s\n' "$r"
+}
+branch_guard_takes_main_off_the_carrier() {
+  local r; r="$(guard_repo guard1 'chore(plan): x')" || return 1
+  ( cd "$r" && bash -c "$(guard_block)" ) > /dev/null 2>&1 || return 1
+  [ "$(git -C "$r" branch --show-current)" = work ] || { echo '       not on the work branch'; return 1; }
+  [ "$(git -C "$r" log -1 --format=%s work)" = 'chore(plan): x' ] || { echo '       the work branch lost the carrier'; return 1; }
+  [ "$(git -C "$r" log -1 --format=%s main)" = base ] || { echo '       main keeps the carrier'; return 1; }
+}
+branch_guard_leaves_an_ordinary_tip() {
+  local r; r="$(guard_repo guard2 'feat: y')" || return 1
+  ( cd "$r" && bash -c "$(guard_block)" ) > /dev/null 2>&1 || true
+  [ "$(git -C "$r" log -1 --format=%s main)" = 'feat: y' ]
+}
+check "both executors follow the branch guard"                    executors_point_at_the_branch_guard
+check "the branch guard moves main back off the carrier"          branch_guard_takes_main_off_the_carrier
+check "the branch guard leaves an ordinary commit on main"        branch_guard_leaves_an_ordinary_tip
+
+finishing_keeps_never_committed_files() {
+  local ref="$PLUGIN_DIR/skills/finishing-a-development-branch/references/uncommitted-files.md"
+  grep -qxF '## Never-committed files are not yours to delete' "$FINISHING" || { echo '       no rule'; return 1; }
+  grep -qF '](references/uncommitted-files.md)' "$FINISHING" || { echo '       no pointer at Step 6'; return 1; }
+  grep -qF 'd. Leave the worktree as it is' "$ref" || { echo '       no keep option'; return 1; }
+  tr '\n' ' ' < "$FINISHING" | grep -qF "A \`.beads/\` entry doesn't count" || { echo '       bead state blocks cleanup'; return 1; }
+}
+check "finishing never deletes never-committed files"             finishing_keeps_never_committed_files
+
+worktree_checks_its_base_before_releasing_the_carrier() {
+  local w="$PLUGIN_DIR/skills/using-git-worktrees/SKILL.md" a b
+  a="$(grep -nF 'git merge --ff-only "<START_HEAD>"' "$w" | head -n 1 | cut -d: -f1)"
+  b="$(grep -nF 'scripts/release-carrier' "$w" | head -n 1 | cut -d: -f1)"
+  [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]
+}
+check "a native worktree is brought to the carrier before its release" worktree_checks_its_base_before_releasing_the_carrier
+
+implementers_read_the_global_constraints() {
+  grep -qF '[CONSTRAINTS_SOURCE]' "$PLUGIN_DIR/skills/subagent-driven-development/implementer-prompt.md" &&
+    grep -qF "\`[CONSTRAINTS_SOURCE]\`" "$SDD_REFS/dispatching-the-implementer.md"
+}
+check "implementers read the epic's Global Constraints"           implementers_read_the_global_constraints
+
+# The carrier is committed by path, so a file staged beforehand stays out of it.
+carriers_are_committed_by_path() {
+  local f bad=0
+  for f in "$BS_BEADS" "$PLUGIN_DIR/skills/writing-plans/references/storing-the-plan.md" "$PLUGIN_DIR/skills/using-spec-kit/SKILL.md"; do
+    ! grep -E 'git commit .*-m "chore\((spec|plan)\)' "$f" | grep -vqE -- '" -- ' \
+      || { printf '       sweeps the index: %s\n' "${f#"$PLUGIN_DIR"/}"; bad=1; }
+  done
+  [ "$bad" -eq 0 ]
+}
+check "carriers are committed by path"                            carriers_are_committed_by_path
+
+start_server_rejects_a_flag_without_a_value() {
+  local out; ! out="$(bash "$PLUGIN_DIR/skills/brainstorming/scripts/start-server.sh" --project-dir --open 2>&1)" || return 1
+  printf '%s' "$out" | grep -qF 'Missing value for --project-dir'
+}
+check "start-server.sh rejects a flag without its value"          start_server_rejects_a_flag_without_a_value
 
 # The helpers act on the cwd's repository, so no prose may say to run them from the
 # skill's directory; each preamble says to run them from the working tree.

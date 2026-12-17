@@ -21,7 +21,10 @@ why?
 
 - **Everything that matters is in the request** ("make the icon cornflower
   blue"). This is a quick, clear task. Do it, and say what you did. It gets
-  no epic: there is nothing to plan, track, or integrate beyond the change.
+  no epic.
+- **A new standalone thing that fits in one file** (a script, a
+  one-off tool), where anything they left out has an obvious default.
+  Build it, and say what you built and which defaults you chose. No epic.
 - **Something non-trivial is missing.** Start the conversation.
 
 Before you start implementing, you must, in order:
@@ -36,6 +39,11 @@ Before you start implementing, you must, in order:
 If nothing is open when you write your first message and there's one
 sensible way, steps 1 to 3 happen in that message (see Your First
 Message).
+
+If the whole change fits in a message (the actual lines you'd add or
+edit, a fix or a tweak), showing it is the design. Show it, say why this
+way, and ask for their yes. Then make it, test-first where there's behavior
+to test: no design doc, no epic, no plan.
 
 In a Spec Kit project, steps 2–4 are superpowers:using-spec-kit's. You find
 out by running `speckit-detect` when you size the work (see Size the Work).
@@ -66,9 +74,11 @@ brainstorming:
 
 - **They asked for it** (by name, by invoking it, or by asking for a
   design discussion): end there. They want this conversation.
-- **They didn't:** they may not want a conversation at all. End with a
-  light, one-line offer to just get going instead, like
-  "Or if you'd rather I just dive in, say so." If they take you up on
+- **They didn't:** they may not want a conversation at all. After your
+  question, end with the design you'd build if it were your call, as
+  first-message.md says. Their yes to it approves the approach and the
+  design: write the short design doc into the epic as you stated it and go
+  on to the plan. If instead they say to skip the questions or just build
   it, the questions are done: state any significant how-it-gets-made
   choice (platform, language, medium) in one plain line, size the work
   (below) without asking, and do what they asked. A quick, clear task
@@ -195,6 +205,7 @@ how big the work is in plain words. They can override it.
 | Size | The design doc | Then |
 |------|----------------|------|
 | A quick, clear task | none: the request itself | do it; no epic |
+| A change you showed whole | none: the change as shown | make it on their yes; no epic |
 | A small change | a short one: what you already covered together, written down, in the epic's `design` | superpowers:writing-plans (see "A Project") |
 | A project | the full written design, in the epic's `design` | superpowers:writing-plans, or the judged plan skip (see "A Project"); in a Spec Kit repo, superpowers:using-spec-kit |
 
@@ -206,34 +217,29 @@ the doc.
 **Spec Kit repos.** Run `bash ../using-spec-kit/scripts/speckit-detect` — the path is relative to this skill's directory, but the command runs with the repository root as the working directory. Exit 0 means this repo plans projects with Spec Kit: size as usual and say so, and for a project invoke superpowers:using-spec-kit instead of "A Project" below — read [references/spec-kit.md](references/spec-kit.md) and follow it. Exit 1: nothing here changes.
 
 If it grows mid-task, stop, say so, and step up a size. Nothing steps down
-mid-task. Stepping up from a small change is cheap: the epic already
-exists, so before the plan you flesh out its `design` into a full spec
-and add feature beads for the new scope, following "A Project" from step 1
-on that epic, the builder check included. Once task beads exist, stepping up also
-re-plans: writing-plans adds task beads for the new scope, and any open
-task the new spec makes obsolete is closed with
-`br close <task-id> --reason="superseded by the stepped-up spec"`. If that leaves a feature with no open task, close it with `close-feature` (`br close` if it has no commits). This holds
-outside a Spec Kit repo; in one, the **Spec Kit repos.** paragraph above governs the upgrade: read
-[references/spec-kit.md](references/spec-kit.md) and follow it.
+mid-task. Stepping up from a small change reuses its epic: read
+[references/stepping-up.md](references/stepping-up.md) and follow it. In a
+Spec Kit repo, read [references/spec-kit.md](references/spec-kit.md) and
+follow it instead.
 
 If this is really several independent projects, say so, agree on an
 order, and brainstorm them one at a time. Each gets its own epic, plan,
 and implementation.
 
 <HARD-GATE>
-Nothing gets built until your human partner approves the design doc for
-the size you picked. Building includes writing product
+Nothing gets built until your human partner approves the design for the
+size you picked. Building includes writing product
 code, scaffolding, installing dependencies, creating projects, and
 invoking an implementation skill. Reading and exploring are fine.
 
+- A change you showed whole: they approve the change itself, as shown.
 - A small change: they pick an approach, then approve the short design doc stored in the epic (when your first message ended with the short design, their approval of it covers both), then review the plan and select its execution method, as for a project. Picking an approach only permits writing the short doc; its approval only permits invoking writing-plans.
 - A project: they approve the playback, then review and approve the spec stored in the epic, then review the plan (the task beads and the epic's `notes`) and select its execution method. Approving the playback only permits writing the spec; spec approval only permits invoking writing-plans — or, as the one alternative, an explicitly approved judged plan skip.
 - A project in a Spec Kit repo: they approve `spec.md`, `plan.md` and `tasks.md`, then review the imported beads and select the execution method — both stages run in superpowers:using-spec-kit.
 
 A reply approves the stage actually presented. Approval of an idea or
 feature scope does not approve artifacts that do not exist yet. Resume
-at the earliest incomplete stage; do not turn one approval into
-permission to skip the rest.
+at the earliest incomplete stage.
 
 Two exceptions. If they opted out of the questions, the gate goes with
 them (the epic does not — see "Your First Message"). A spike they said
@@ -269,6 +275,7 @@ all closed", or "I've finished the review".
 |---------|---------|
 | "I'll offer a menu of what they might want" | Options steer. Ask them to describe it first. |
 | "I'll fill in sensible defaults" | Good. Say them out loud. A default they never heard is one they couldn't reject. |
+| "They may need more than they asked for" | They told you what they want. Note the limit in a line and build what they asked. |
 | "I've answered their questions, so I'll write the doc" | Lay out the approaches first, in a message of their own (or, when nothing was open from the start, in your first message's short design). |
 | "I should explain the process first" | Ask your question. The process shows itself. |
 | "They said 'sounds good' to the idea" | Approval covers what you showed them. A design doc you haven't written isn't approved. |
@@ -295,25 +302,24 @@ or two each and goes straight to your human partner, without the
 builder check: follow the steps below, skipping step 3. It gets feature
 beads like a project (one is fine).
 
-**Where it goes:** in the epic's `design` field — not a file under `docs/`
-(step 1 below). For a project outside software that
-has no repo, pick a sensible place and say where. Your human partner's preferences override
-both.
+**Where it goes:** in the epic's `design` field, not a file under `docs/`.
+For a project outside software that has no repo, pick a sensible place and
+say where. Your human partner's preferences override both.
 
 **Spec Kit gate.** Before step 1, unless it already ran in this brainstorm, run `bash ../using-spec-kit/scripts/speckit-detect` as above. Exit 0: this section is not yours, even when the epic already exists — write nothing into it; read [references/spec-kit.md](references/spec-kit.md) and invoke superpowers:using-spec-kit.
 
 1. **Store the spec** — create the epic, write the design and the acceptance criteria to their own fields, verify the round-trip, and create a feature bead per feature: read [references/beads.md](references/beads.md) and follow "Beads: Storing the Spec", every time — the writes are byte-sensitive. Don't commit yet.
 2. **Field boundaries** — does the `design` repeat what another field holds — an `## Acceptance criteria` section duplicating `acceptance_criteria`, a summary duplicating the description? Delete the copy in `design` and re-run the round-trip check.
-3. **Builder check** (for a project) — dispatch a fresh subagent with `builder-check-prompt.md` in this directory, filling in the domain and the epic id, then read [references/builder-check.md](references/builder-check.md) and follow it for what comes back. When you tell your human partner you're writing it up, say a reviewer will read it first and you may come back once with a few questions. Don't hand over the spec until the check is back.
+3. **Builder check** (for a project) — read [references/builder-check.md](references/builder-check.md), dispatch a fresh subagent with `builder-check-prompt.md` in this directory, filling in the domain and the epic id, and follow the reference for what comes back. Don't hand over the spec until the check is back.
 4. **Commit the carrier** — read [references/beads.md](references/beads.md) and follow its "Commit".
-5. **Hand it over for review** — with a short list of the calls you made, so they can check those while reading:
+5. **Hand it over for review** — with a short list of the calls you made:
 
    > "Spec stored in beads as epic `<epic-id>` — run `br show <epic-id>` to read it. Calls I made: … Please review it and let me know if you want any changes before we write the implementation plan."
 
-   Wait for the answer. If they request changes, make them, re-run the round-trip check, and amend the carrier while it is unpublished. Only proceed once they approve.
-6. **Transition** — invoke superpowers:writing-plans, unless your human partner has explicitly approved the judged plan skip (below), which is the one alternative.
+   Wait for their approval. If they request changes, make them, re-run the round-trip check, and amend the carrier while it is unpublished.
+6. **Transition** — invoke the skill your terminal state (below) names.
 
-**Terminal states are size-bound.** A project: the ONLY skill you invoke after brainstorming is writing-plans — never frontend-design, mcp-builder, or any other implementation skill — unless your human partner has explicitly approved the judged plan skip, which is the one alternative; in a Spec Kit repo it is superpowers:using-spec-kit instead of writing-plans. A small change: writing-plans too, and no judged plan skip. After an opt-out: the minimal epic, built inline, then finishing-a-development-branch. A quick, clear task: done when it's done. A spike: what it taught you, back in the conversation.
+**Terminal states are size-bound.** A project: the ONLY skill you invoke after brainstorming is writing-plans — never frontend-design, mcp-builder, or any other implementation skill — unless your human partner has explicitly approved the judged plan skip, which is the one alternative; in a Spec Kit repo it is superpowers:using-spec-kit instead of writing-plans. A small change: writing-plans too, and no judged plan skip. After an opt-out: the minimal epic, built inline, then finishing-a-development-branch. A quick, clear task: done when it's done. A change you showed whole: the same, after their yes. A spike: what it taught you, back in the conversation.
 
 **The judged plan skip.** A project's one alternative to writing-plans, which
 you may propose at step 6; that is stop 3. Before you propose it, and again at each feature once it's approved, read
@@ -321,6 +327,6 @@ you may propose at step 6; that is stop 3. Before you propose it, and again at e
 
 ## Visual Companion
 
-A browser tab for mockups, side-by-side options, and throwaway
-prototypes they can click. Before you offer it, read
-`visual-companion.md` in this directory and follow its "Offering It".
+A browser tab for mockups, side-by-side options, and clickable throwaway
+prototypes. Before you offer it, read `visual-companion.md` in this
+directory and follow its "Offering It".

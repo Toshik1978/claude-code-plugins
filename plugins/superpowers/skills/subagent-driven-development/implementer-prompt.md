@@ -14,6 +14,8 @@ Subagent (general-purpose):
 
     Read your task brief first — run [BRIEF_SOURCE] yourself.
     It contains the full task text from the plan.
+    Then run [CONSTRAINTS_SOURCE]: the plan's Global Constraints, which bind
+    you as much as the brief does. Its Review Focus lines are background.
 
     ## Context
 

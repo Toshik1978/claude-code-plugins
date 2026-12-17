@@ -11,7 +11,9 @@
 # Adapted from obra/superpowers v6.4.1 executing-plans/scripts/task-done, which
 # appends to a Markdown ledger. Here the record is the bead: close-task lands
 # the closed state inside the task's own commit, and the provenance comment
-# reads `commits <base7>..<head7>, tests: <command> → <last output line>`.
+# reads `commits <base7>..<head7>, tests: <command> → exit 0 — <last output line>`
+# (upstream v7.1.0: the last line alone can be just a duration). The log is not
+# named: Finish deletes it, and a bead comment stands alone.
 #
 # Usage: task-done TASK_ID BASE -- TEST_COMMAND [ARGS...]
 #   BASE is the SHA task-start printed.
@@ -87,7 +89,7 @@ esc=$(printf '\033')
 last=$(tr '\r' '\n' < "$log" |
   LC_ALL=C sed "s|${esc}\[[0-9;?]*[ -/]*[@-~]||g" |
   grep -v '^[[:space:]]*$' | tail -n 1 | LC_ALL=C cut -c 1-200 || true)
-[ -n "$last" ] || last="(no output)"
+if [ -n "$last" ]; then result="exit 0 — $last"; else result="exit 0 (no output)"; fi
 
 crc=0
 "${BASH:-bash}" "$sdd/close-task" "$id" "done" "$base" > /dev/null || crc=$?
@@ -96,7 +98,7 @@ if [ "$crc" -eq 1 ]; then
   exit 1
 fi
 
-line="commits $(git -C "$repo" rev-parse --short=7 "$base")..$(git -C "$repo" rev-parse --short=7 HEAD), tests: $cmd → $last"
+line="commits $(git -C "$repo" rev-parse --short=7 "$base")..$(git -C "$repo" rev-parse --short=7 HEAD), tests: $cmd → $result"
 if ! cout=$(br comments add "$id" "$line" 2>&1); then
   printf '%s\n' "$cout" >&2
   echo "task-done: $id closed, but recording the provenance comment failed; add it yourself: $line" >&2

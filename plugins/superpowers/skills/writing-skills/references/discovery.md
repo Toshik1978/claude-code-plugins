@@ -7,9 +7,8 @@ describe and size a skill so agents find it and read it.
 
 **Frontmatter (YAML):**
 - Two required fields: `name` and `description` (see [agentskills.io/specification](https://agentskills.io/specification) for all supported fields)
-- `name`: at most 64 characters; `description`: at most 1024 characters
-- `name`: lowercase letters, numbers, and hyphens only (no parentheses, special chars)
-- `description`: Third-person, describes ONLY when to use (NOT what it does)
+- `name`: Max 64 characters; lowercase letters, digits, and hyphens only, matching the directory name, with no leading, trailing, or doubled hyphens (no uppercase, parentheses, or special chars)
+- `description`: Max 1,024 characters; third-person, describes ONLY when to use (NOT what it does)
   - Start with "Use when..." to focus on triggering conditions
   - Include specific symptoms, situations, and contexts
   - **NEVER summarize the skill's process or workflow** (see Skill Discovery Optimization below for why)
@@ -122,7 +121,9 @@ Use words an agent would search for:
 
 ### 4. Token Efficiency
 
-**Problem:** the session-start skill (using-superpowers) loads into every conversation, and a skill that triggers often costs its tokens on every trigger. Keep those skills to what the agent needs in order to act, and move reference detail into files it reads when needed. Check `wc -w` before and after an edit. Cut content that no baseline failure calls for; don't cut words only to hit a count.
+**Problem:** the session-start skill (using-superpowers) loads into every conversation, and a skill that triggers often costs its tokens on every trigger. Keep those skills to what the agent needs in order to act. Check `wc -w` before and after an edit. Cut content that no baseline failure calls for; don't cut words only to hit a count.
+
+**Size limit:** keep every `SKILL.md` under 20,000 bytes (`wc -c path/to/skill/SKILL.md`). After a compaction, Claude Code re-attaches each invoked skill cut to 20,000 characters; anything past the cut is gone from context unless the agent re-reads the file. Move heavy reference material and conditional workflows into `references/`, read fresh from disk at the step that needs them.
 
 **Techniques:**
 
@@ -165,7 +166,9 @@ You: Searching...
 
 **Verification:**
 ```bash
-wc -w skills/path/SKILL.md
+wc -w path/to/skill/SKILL.md
+# Every SKILL.md must stay under 20,000 bytes
+wc -c path/to/skill/SKILL.md
 ```
 
 **Name by what you DO or core insight:**

@@ -91,12 +91,12 @@ cases outside the one-commit-per-feature rule.
 Before you delete anything, collect every ruling you made — preflight rulings on
 the epic, plan-mandated rulings, breaker adjudications, all of them — into your
 final message under "Rulings I made", in the order you made them, each with what
-it costs if wrong:
+it costs if wrong, and every `minor (deferred)` comment under "Deferred minors":
 
 ```bash
 for id in <epic-id> $(br list --all --json | jq -r '.issues[].id | select(startswith("<epic-id>."))'); do
   br show "$id" --json | jq -c --arg id "$id" \
-    '.[0].comments[]? | select(.text | startswith("Ruling:")) | {at: (.created_at // ""), line: "\($id): \(.text)"}'
+    '.[0].comments[]? | select(.text | startswith("Ruling:") or startswith("minor (deferred):")) | {at: (.created_at // ""), line: "\($id): \(.text)"}'
 done | jq -rs 'sort_by(.at) | .[].line'
 ```
 
@@ -104,9 +104,9 @@ done | jq -rs 'sort_by(.at) | .[].line'
 time Finish runs almost every task under the epic is closed — without it the
 roll-up silently enumerates nothing.)
 
-The list is exhaustive: if a bead holds a ruling, the list holds it. That list is
-the only place the decisions you took on your human partner's behalf reach them —
-they read it and rework whatever you got wrong. The comments themselves survive in
+Both lists are exhaustive: if a bead holds a ruling or a deferred minor, its list
+holds it. They are the only place the decisions you took on your human partner's
+behalf, and the findings you chose not to act on, reach them — they read them and rework whatever you got wrong. The comments themselves survive in
 `.beads/issues.jsonl`, but a ruling nobody is shown is a decision made in secret.
 
 If your `br` renders comments under a different JSON key, adjust the `jq` path

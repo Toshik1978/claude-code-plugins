@@ -26,7 +26,9 @@ BASE stays HEAD, so the first task's review never sees the plan.
   this task fits in the project; (2) the command `br show <task-id>` — whole
   bead, which is what prints `design` and `acceptance_criteria` together —
   introduced as "run this first — it is your requirements, with the exact
-  values to use verbatim";
+  values to use verbatim", and `br show <epic-id> --json | jq -r '.[0].notes'`
+  for the Global Constraints that bind every task (the template's
+  `[CONSTRAINTS_SOURCE]`);
   (3) interfaces and decisions from earlier tasks that the brief cannot
   know; (4) your resolution of any ambiguity you noticed in the brief;
   (5) the report-file path and report contract. Exact values (numbers,

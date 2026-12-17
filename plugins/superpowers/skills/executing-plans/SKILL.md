@@ -23,6 +23,10 @@ the final reviewer is the second pair of eyes.
 prove each step with a test you watched fail and then pass, and leave a
 record that survives your own forgetting.
 
+**Never on main:** if you are on `main` or `master`, your first action is
+to create a branch for this plan (see Setup). No commit of this plan lands
+on main unless your human partner explicitly asked for main.
+
 **Narration:** between tool calls, write user-facing text when something
 changes what your human partner would want to know — a task closed, a ruling
 made, a stop. Bead comments and the tool results carry the rest of the record.
@@ -125,7 +129,9 @@ digraph process {
 Ensure the work happens in an isolated workspace: use
 superpowers:using-git-worktrees to create one or verify the existing one.
 Never start implementation on a main/master branch without your human
-partner's explicit consent.
+partner's explicit consent. Before anything below, read
+[branch-guard.md](../subagent-driven-development/references/branch-guard.md)
+and follow it.
 
 Conversation memory does not survive compaction. A Native executor that
 loses its place re-implements tasks whose commits already exist. Beads is

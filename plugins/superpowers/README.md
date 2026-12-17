@@ -300,7 +300,7 @@ by truongpx396.
 
 ## Fork changes
 
-Synced with upstream **v7.0.2**. What differs here:
+Synced with upstream **v7.1.0**. What differs here:
 
 - **Optional Spec Kit mode.** Upstream has no Spec Kit integration. Here a repo with `.specify/`
   is planned by Spec Kit and executed by superpowers — see
@@ -364,11 +364,11 @@ Synced with upstream **v7.0.2**. What differs here:
   naming the only six legitimate stops; everything else must invoke the next
   skill in the same turn. Skipping the plan for a project whose spec is self-describing is
   one of those six — as a posed question, never as silence.
-- **Brainstorming's sizes map onto beads.** Upstream v7.0.1's brainstorming, with v7.0.2's tuning,
-  is the base — look before asking, a first message that plays a detailed request back and asks why
-  first, a question only when its answer changes what gets built, the skip offer only when
+- **Brainstorming's sizes map onto beads.** Upstream v7.1.0's brainstorming
+  is the base — look before asking, a first message that plays a detailed request back,
+  a question only when its answer changes what gets built, the agent's own design offered whole when
   brainstorming wasn't asked for, approaches laid out in a message of their own — and its sizes are
-  re-mapped: a quick, clear task creates nothing; a project's spec goes into the epic's `design`
+  re-mapped: a quick, clear task, a one-file tool and a change shown whole create nothing; a project's spec goes into the epic's `design`
   (not `docs/superpowers/specs/`) with a feature bead per feature; and upstream's builder check,
   which replaces the spec reviewer, reads `br show <epic-id>` rather than a file, after a
   field-boundaries pre-check. The HARD-GATE stays staged, each approval unlocking only the next

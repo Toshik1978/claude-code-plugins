@@ -88,12 +88,13 @@ stacking a second:
 
 ```bash
 br sync --flush-only && git add .beads/ specs/NNN-name/
+# By path: nothing else already staged goes in with it.
 # Amend an unpublished carrier instead of stacking a second one on it.
 if [ -z "$(git branch -r --contains HEAD)" ] &&
    git log -1 --format=%s | grep -qE '^(chore\((spec|plan)\)|spec|plan): '; then
-    git commit --amend -m "chore(spec): <feature title>"
+    git commit --amend -m "chore(spec): <feature title>" -- .beads/ specs/NNN-name/
 else
-    git commit -m "chore(spec): <feature title>"
+    git commit -m "chore(spec): <feature title>" -- .beads/ specs/NNN-name/
 fi
 ```
 

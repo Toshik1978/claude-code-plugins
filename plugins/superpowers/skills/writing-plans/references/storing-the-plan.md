@@ -79,13 +79,14 @@ Run `br sync --flush-only`, then:
 
 ```bash
 git add .beads/
+# By path: nothing else already staged goes in with the plan.
 # Amend only while the carrier is private and still on top; otherwise a plain
 # commit is correct — see the reference below.
 if [ -z "$(git branch -r --contains HEAD)" ] &&
    git log -1 --format=%s | grep -qE '^(chore\((spec|plan)\)|spec|plan): '; then
-    git commit --amend -m "chore(plan): <project>"
+    git commit --amend -m "chore(plan): <project>" -- .beads/
 else
-    git commit -m "chore(plan): <project>"
+    git commit -m "chore(plan): <project>" -- .beads/
 fi
 ```
 

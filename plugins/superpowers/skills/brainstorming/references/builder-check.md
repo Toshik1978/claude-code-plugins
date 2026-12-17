@@ -1,8 +1,11 @@
 # The Builder Check
 
 Part of superpowers:brainstorming. "A Project" step 3, for a project (a small
-change skips it): read once the fresh subagent you dispatched with
-`builder-check-prompt.md` comes back.
+change skips it): read before you dispatch the fresh subagent with
+`builder-check-prompt.md`.
+
+When you tell your human partner you're writing it up, say a reviewer will
+read it first and you may come back once with a few questions.
 
 Sort what the builder asks into three piles:
 

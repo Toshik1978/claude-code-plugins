@@ -112,12 +112,15 @@ resynchronise later.
 
 ```bash
 br sync --flush-only && git add .beads/
+# Commit by path: nothing else already staged goes in with the carrier.
+set -- .beads/
+git diff --cached --quiet -- .gitattributes || set -- "$@" .gitattributes
 # Amend an unpublished carrier instead of stacking a second one on it.
 if [ -z "$(git branch -r --contains HEAD)" ] &&
    git log -1 --format=%s | grep -qE '^(chore\((spec|plan)\)|spec|plan): '; then
-    git commit --amend -m "chore(spec): <project>"
+    git commit --amend -m "chore(spec): <project>" -- "$@"
 else
-    git commit -m "chore(spec): <project>"
+    git commit -m "chore(spec): <project>" -- "$@"
 fi
 ```
 
@@ -159,7 +162,11 @@ br label add <epic-id> sp-active
 br update <epic-id> --status in_progress
 
 # 4. Commit — a carrier the work replaces (below).
-br sync --flush-only && git add .beads/ && git commit -m "chore(spec): <title>"
+#    By path: nothing else already staged goes in with it.
+br sync --flush-only && git add .beads/
+set -- .beads/
+git diff --cached --quiet -- .gitattributes || set -- "$@" .gitattributes
+git commit -m "chore(spec): <title>" -- "$@"
 ```
 
 **Fold the carrier into the work.** Make your first implementation commit an amend of the carrier: `git commit --amend -m "<real subject>"`, staging the work and `.beads/` — while `chore(spec): <title>` is still HEAD and unpublished (`git branch -r --contains HEAD` prints nothing). If it was published meanwhile, make a plain commit instead. Either way no `chore(spec)`-only commit is left to integrate.
