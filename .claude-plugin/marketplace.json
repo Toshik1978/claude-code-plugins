@@ -12,7 +12,7 @@
       "name": "caffeinate",
       "source": "./plugins/caffeinate",
       "description": "Keeps the machine awake while Claude Code works, using macOS caffeinate or Linux systemd-inhibit.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "dependabot-triage",
@@ -30,7 +30,7 @@
       "name": "superpowers",
       "source": "./plugins/superpowers",
       "description": "A complete software-development methodology for Claude Code: auto-triggering skills for brainstorming, planning, TDD, systematic debugging, subagent-driven or native execution, code review, and session diagnosis — standalone or with an optional GitHub Spec Kit mode.",
-      "version": "1.2.0"
+      "version": "1.2.1"
     },
     {
       "name": "model-guard",

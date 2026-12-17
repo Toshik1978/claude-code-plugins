@@ -5,7 +5,7 @@
 // the plugin keeps it. The plugin's `userConfig` is declared in plugin.json; a test sets it with
 // `test(name, { options }, body)`.
 import { expect, mock, test } from 'claude-code/testing'
-import type { AgentInfo, On } from 'claude-code'
+import type { AgentInfo, On, RenderSurface } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { CHECKPOINT_NOTE, COMPACT_RETRY_MS, checkpointOptions, compactInstructions, resumePrompt } from '../hooks/checkpoint'
 
@@ -16,7 +16,7 @@ type World = {
   exitCode: number            // the Bash stand-in's exit code
   errored: boolean            // true: the Bash stand-in reports the errored result the real tool gives on a non-zero exit
   stderr: string              // the Bash stand-in's stderr
-  surfaces: string[]          // what $.session.surfaces() reports: `terminal` under the REPL, none headless
+  surfaces: RenderSurface[]   // what $.session.surfaces() reports: `terminal` under the REPL, none headless
   skillErrored: boolean       // true: the Skill stand-in reports an error
   hasBr: boolean
   brFails: boolean
@@ -753,7 +753,13 @@ const turnEnd = (agentId?: string) =>
   ({ answer: 'Checkpoint: ccp-1', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', ...(agentId ? { agentId } : {}) }) as never
 const interrupted = () =>
   ({ answer: '', durationMs: 1, isAborted: true, turnId: 't1', reason: 'aborted' }) as never
-const agent = (id: string, status: AgentInfo['status'] = 'running'): AgentInfo => ({ id, description: id, type: 'general-purpose', status })
+// An agent as $.agent.list() reports it: only `status` matters here, the rest fills the type.
+const agentInfo = (id: string, status: AgentInfo['status']): AgentInfo => ({
+  id, description: id, type: 'general-purpose', status, kind: 'local_agent',
+  taskStatus: status === 'waiting' || status === 'idle' ? 'running' : status,
+  label: id, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
+})
+const agent = (id: string, status: AgentInfo['status'] = 'running'): AgentInfo => agentInfo(id, status)
 const submits = (w: World) => w.calls.filter(c => c.startsWith('submit '))
 const compacts = (w: World) => w.calls.filter(c => c.startsWith('compact '))
 

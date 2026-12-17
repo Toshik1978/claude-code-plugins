@@ -467,7 +467,7 @@ async function taskNotified($: EngineInterface, text: string): Promise<void> {
     if (typeof out === 'string' && REPORTED.test(out)) problem = 'the script reported a problem'
   }
   if (problem === undefined) {
-    await update($, pendingAtom, () => ({ ...pending, finished: true }))
+    await update($, pendingAtom, () => ({ ...pending, finished: true as const }))
     return
   }
   await update($, pendingAtom, () => null)

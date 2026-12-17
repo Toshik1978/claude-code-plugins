@@ -5,10 +5,10 @@
     "superpowers": {
       "name": "Superpowers",
       "id": "superpowers",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "description": "Hand a feature's tasks.md to superpowers: import into beads, then TDD, subagent-driven or native execution, review and finish",
       "author": "Anton Krivenko",
-      "download_url": "https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v1.2.0/superpowers-speckit-extension.zip",
+      "download_url": "https://github.com/Toshik1978/claude-code-plugins/releases/download/superpowers-v1.2.1/superpowers-speckit-extension.zip",
       "repository": "https://github.com/Toshik1978/claude-code-plugins",
       "homepage": "https://github.com/Toshik1978/claude-code-plugins/tree/main/plugins/superpowers",
       "license": "MIT",
@@ -24,7 +24,7 @@
         "tdd",
         "execution"
       ],
-      "sha256": "258828c8a3f78c2f29ff968f2b0171639b48cad0e9edf67379607f6e00d44729"
+      "sha256": "a87a13912b46b0612ea1cad8cfb670175e0fed28133ad7a352285454f9b447c4"
     }
   }
 }

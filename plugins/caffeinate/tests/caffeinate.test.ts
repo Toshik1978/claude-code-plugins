@@ -113,8 +113,14 @@ async function stopWith($: Engine, turnId: string, tasks: BackgroundTaskSummary[
 const shell = (id: string): BackgroundTaskSummary =>
   ({ id, type: 'shell', status: 'running', description: id, command: 'sleep 300' })
 
-const running = (id: string): AgentInfo => ({ id, description: id, type: 'general-purpose', status: 'running' })
-const completed = (id: string): AgentInfo => ({ ...running(id), status: 'completed' })
+// An agent as $.agent.list() reports it: only `status` matters here, the rest fills the type.
+const agentInfo = (id: string, status: AgentInfo['status']): AgentInfo => ({
+  id, description: id, type: 'general-purpose', status, kind: 'local_agent',
+  taskStatus: status === 'waiting' || status === 'idle' ? 'running' : status,
+  label: id, startTime: 0, cwd: '/', tokenCount: 0, tokenSamples: [], hasRow: true,
+})
+const running = (id: string): AgentInfo => agentInfo(id, 'running')
+const completed = (id: string): AgentInfo => agentInfo(id, 'completed')
 
 // The Linux hold, exactly: an external reboot guard may read WHO and WHAT from it.
 const INHIBIT = (id: string) => ['systemd-inhibit', '--what=sleep:shutdown', '--mode=delay', '--who=caffeinate',
