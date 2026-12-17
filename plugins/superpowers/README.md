@@ -202,8 +202,9 @@ otherwise:
   last boundary never checkpoints and the final review and `close-epic` run uninterrupted;
 - the context is at or above the threshold.
 
-Once armed, any further main-thread tool call disarms it: a controller that keeps working is not
-compacted at its next turn end. A turn the person interrupts (Esc) disarms it too: nothing
+Once the controller has read the note, any further main-thread tool call disarms it: a controller
+that keeps working is not compacted at its next turn end. Calls sent in the same message as the
+close do not count, since they were chosen before the note could be read. A turn the person interrupts (Esc) disarms it too: nothing
 compacts and no resume prompt goes out, since the person has taken over. Compaction only ever
 happens at a turn end, never mid-turn. Background agents still running put it off to a later turn
 end; a compaction the engine rejects is retried a few seconds later. Both waits are bounded

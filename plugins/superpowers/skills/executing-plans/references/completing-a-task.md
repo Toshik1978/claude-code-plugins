@@ -15,6 +15,8 @@ bead inside the task's own commit, then records provenance on the bead:
 `commits <base7>..<head7>, tests: <command> → <result>`. On success that
 line, printed as `recorded: …`, is all it prints.
 
+Make task-done the only tool call of its message: its result decides what comes next.
+
 Read task-done's stderr before its exit code. `task-done: test command
 exited N; <task-id> NOT closed` means the tests failed and nothing changed,
 whatever N is — a test runner's own exit status can be 1 or 2. The codes

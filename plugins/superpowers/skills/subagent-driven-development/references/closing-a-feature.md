@@ -9,6 +9,8 @@ its absolute path, from the working tree you're executing in.
 bash scripts/close-feature <feature-id> "<reason>" "$FEATURE_BASE" "<subject>"
 ```
 
+Make the close the only tool call of its message: its result decides what comes next.
+
 When the close result carries a note starting `superpowers checkpoint:` (the mod
 appends it when the context is large; it is the only turn end this skill
 sanctions), end your turn with exactly `Checkpoint: <epic-id>` and make no further

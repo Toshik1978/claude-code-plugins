@@ -8,8 +8,9 @@ export type EpicLabel = string | null
 export type CheckpointExecutor = 'subagent-driven-development' | 'executing-plans'
 
 // A checkpoint armed at a boundary: the active epic's id and the executor it armed under, and how
-// many times its turn-end compaction has waited so far (absent before the first wait).
-export type CheckpointArmed = { epicId: string; executor: CheckpointExecutor; deferred?: number }
+// many times its turn-end compaction has waited so far (absent before the first wait). `noteRead`
+// once a model request went out after the arming: the model has read the note asking it to stop.
+export type CheckpointArmed = { epicId: string; executor: CheckpointExecutor; deferred?: number; noteRead?: true }
 
 // A boundary close that moved to the background (the Bash tool's run_in_background, or a call
 // that outran its timeout): the script and the bead it closes, the background task it runs as,

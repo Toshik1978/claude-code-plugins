@@ -125,6 +125,14 @@ export async function clearArmed($: EngineInterface): Promise<void> {
   if ((await readArmed($)) !== null) await update($, armedAtom, () => null)
 }
 
+// A main-thread call means the controller kept working, but only once it has read the note: the
+// calls sent in the close's own message run after it armed and were chosen before its result came.
+// The note is on its way to the model by then, so disarming would stop the run with nothing to
+// resume it.
+async function keptWorking($: EngineInterface): Promise<void> {
+  if ((await readArmed($))?.noteRead === true) await clearArmed($)
+}
+
 // Whether a person is at the prompt: the session draws on a surface (`terminal` under the REPL). A
 // headless (-p or SDK) session draws on none and cannot compact, so it never arms. Asked at the
 // boundary rather than recorded at session.start, which a mod loaded mid-session never sees.
@@ -299,12 +307,15 @@ export function compactInstructions(epicId: string, executor: Executor): string 
 }
 
 // The prompt that picks the run up again once the conversation is compacted. A task close that
-// armed the checkpoint stopped the controller before it wrote that task's provenance comment.
+// armed the checkpoint stopped the controller before it wrote that task's provenance comment. A
+// task dispatched in the close's own message ran on, and may have committed on top of the close.
 export function resumePrompt(epicId: string, executor: Executor): string {
   return `superpowers checkpoint: the conversation was compacted at a checkpoint of epic ${epicId}. ` +
     `Invoke \`superpowers:${executor}\` and resume epic ${epicId} from \`br\` per its recovery ` +
     `rules: first, the task closed last gets a missing \`commits\` provenance comment (its commit is ` +
-    `HEAD). FEATURE_BASE for the next feature is the current HEAD.`
+    `HEAD). FEATURE_BASE for the next feature is the current HEAD. If a task is \`in_progress\`, it ` +
+    `was started alongside the close and may have committed since (check \`git log\`): both are then ` +
+    `the commit before its first one, and the task is picked up where it stands, not dispatched again.`
 }
 
 // How many times the checkpoint waits, on running background agents at a turn end or on a
@@ -464,18 +475,27 @@ async function taskNotified($: EngineInterface, text: string): Promise<void> {
 }
 
 export function registerCheckpoint(on: On, options: CheckpointOptions): void {
-  // Any further main-thread call after arming means the controller kept working: disarm. A
-  // subagent's calls say nothing about the main thread's run. Three hooks cover every tool (the
-  // engine takes one hook per matcher): Skill and Bash, which also do their own work, and the rest.
-  // Each main-thread call also takes the note of a backgrounded close that finished since.
+  // The main thread's next model request carries the note of a checkpoint armed since the last one.
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId === undefined) {
+      const armed = await readArmed($)
+      if (armed !== null && armed.noteRead !== true) await update($, armedAtom, () => ({ ...armed, noteRead: true as const }))
+    }
+    return yield* next(e)
+  })
+
+  // A main-thread call made after the note was read disarms (see keptWorking). A subagent's calls
+  // say nothing about the main thread's run. Three hooks cover every tool (the engine takes one
+  // hook per matcher): Skill and Bash, which also do their own work, and the rest. Each main-thread
+  // call also takes the note of a backgrounded close that finished since.
   on('tool.call', { tool: /^(?!Skill$|Bash$)/ }, async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
-    await clearArmed($)
+    await keptWorking($)
     return armFinished($, await next(e), options)
   })
 
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
-    if (e.agentId === undefined) await clearArmed($)
+    if (e.agentId === undefined) await keptWorking($)
     const ran = await next(e)
     if (e.agentId !== undefined) return ran
     // A failed Skill call did not load the skill.
@@ -484,7 +504,7 @@ export function registerCheckpoint(on: On, options: CheckpointOptions): void {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (e.agentId === undefined) await clearArmed($)
+    if (e.agentId === undefined) await keptWorking($)
     const ran = await next(e)
     if (e.agentId !== undefined) return ran
     const script = boundaryCall(e.command, BOUNDARY[options.checkpointAt])

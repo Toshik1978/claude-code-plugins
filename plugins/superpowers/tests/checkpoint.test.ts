@@ -51,6 +51,9 @@ function world(on: On): World {
   // The plugin's state writes, observed on their way to the store.
   on('state.set', ($, e, next) => (w.written.set(e.key, e.value), next(e)))
   on('turn.complete', ($, e) => ({ text: e.answer }))
+  on('turn.step', async function* (_$, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn', usage: null }
+  })
   on('tool.call', (_$, e) => {
     if (e.tool === 'Skill' && w.skillErrored) return { isError: true, result: 'no such skill', text: 'no such skill' } as never
     if (e.tool === 'Bash' && (w.backgroundTask !== undefined || (e as { run_in_background?: boolean }).run_in_background === true)) {
@@ -118,6 +121,12 @@ const START = { cwd: '/work', surface: 'terminal', isInteractive: true } as cons
 const bash = (command: string, agentId?: string) => ({ tool: 'Bash', command, ...(agentId ? { agentId } : {}) }) as never
 const skill = (name: string, agentId?: string) => ({ tool: 'Skill', skill: name, ...(agentId ? { agentId } : {}) }) as never
 const slash = (command: string) => ({ command, args: '', origin: { kind: 'composer' }, presentation: { layout: 'main', width: 80 } }) as never
+
+// The next model request goes out: the model reads what the calls before it returned, a note included.
+async function step($: Engine, agentId?: string): Promise<void> {
+  const request = { turnId: 't1', index: 1, model: 'opus', messageCount: 3, ...(agentId ? { agentId } : {}) } as never
+  for await (const _ of $.turn.step(request)) { /* drained */ }
+}
 
 test('a Skill call to subagent-driven-development or executing-plans records the executor', async ($, on) => {
   world(on)
@@ -438,6 +447,7 @@ test('threshold 0 arms at every boundary', { options: { compactThreshold: 0 } },
   w.tokens = 1
   expect(notes(await $.tool.call(bash(CLOSE_FEATURE)))).toContain('superpowers checkpoint:')
   w.tokens = undefined   // a fresh window has no reading yet
+  await step($)
   await $.tool.call(bash('git status'))
   expect(armed()).toBe(null)
   expect(notes(await $.tool.call(bash(CLOSE_FEATURE)))).toContain('superpowers checkpoint:')
@@ -451,6 +461,7 @@ test('checkpointAt task arms on close-task and task-done while their feature has
     expect(notes(await $.tool.call(bash(command))), command).toContain('superpowers checkpoint:')
     expect(armed()).toEqual({ epicId: 'ccp-1', executor: 'subagent-driven-development' })
   }
+  await step($)
   await $.tool.call(bash('git status'))
   w.beads = [epic, feature('ccp-1.1'), task('ccp-1.1.1', 'closed')]   // no open task left
   expect(notes(await $.tool.call(bash(CLOSE_TASK)))).toBe('')
@@ -485,6 +496,7 @@ test('checkpointAt task: a task straight under the epic has no feature to wait f
     await $.tool.call(bash('git status'))
     expect(notes(await $.tool.call(bash(command))), command).toContain('superpowers checkpoint:')
   }
+  await step($)
   await $.tool.call(bash('git status'))
   w.beads = [epic, task('ccp-1.1', 'closed')]   // the epic's last task
   expect(notes(await $.tool.call(bash('close-task ccp-1.1 done')))).toBe('')
@@ -526,14 +538,41 @@ test('a command that only has a boundary name inside a longer word does not arm'
   }
 })
 
-test('any further main-thread tool call disarms', async ($, on) => {
+test('a main-thread tool call made after the model read the note disarms', async ($, on) => {
   await running($, on)
   for (const further of [bash('git status'), skill('superpowers:subagent-driven-development'), { tool: 'Read', file_path: '/a' } as never, { tool: 'Agent', prompt: 'x' } as never]) {
     await $.tool.call(bash(CLOSE_FEATURE))
     expect(armed()).not.toBe(null)
+    await step($)
     await $.tool.call(further)
     expect(armed()).toBe(null)
   }
+})
+
+// The calls of one message run one after the other, all chosen before any result is read: the note
+// stands, so the checkpoint must too, or the controller ends its turn and nothing resumes it.
+test("the calls sent in the close's own message do not disarm: the model has not read the note yet", async ($, on) => {
+  const clock = mock.clock(on)
+  const w = await running($, on)
+  expect(notes(await $.tool.call(bash(CLOSE_FEATURE)))).toContain(CHECKPOINT_NOTE)
+  await $.tool.call({ tool: 'Agent', prompt: 'the next task' } as never)
+  await $.tool.call({ tool: 'Yield' } as never)
+  await $.tool.call(bash('git status'))
+  await $.tool.call(skill('superpowers:test-driven-development'))
+  expect(armed()).not.toBe(null)
+  await step($)                      // reads the note, answers `Checkpoint: ccp-1`
+  await $.turn.complete(turnEnd())
+  await clock.settle()
+  expect(w.calls).toEqual([`compact ${compactInstructions('ccp-1', SDD)}`, `submit ${resumePrompt('ccp-1', SDD)}`])
+  expect(armed()).toBe(null)
+})
+
+test("a subagent's model request does not count as the note being read", async ($, on) => {
+  await running($, on)
+  await $.tool.call(bash(CLOSE_FEATURE))
+  await step($, 'agent-1')
+  await $.tool.call({ tool: 'Yield' } as never)
+  expect(armed()).not.toBe(null)
 })
 
 test('does not arm when br is missing or fails', async ($, on) => {
@@ -601,6 +640,7 @@ test('a close moved to the background arms at the first main-thread call after i
   expect(notes(ran)).toContain(CHECKPOINT_NOTE)
   expect(notes(ran)).toContain('Epic: ccp-1.')
   expect(armed()).toEqual({ epicId: 'ccp-1', executor: 'subagent-driven-development' })
+  await step($)
   expect(notes(await $.tool.call(bash('git status')))).toBe('')    // once: the next call disarms and does not re-arm
   expect(armed()).toBe(null)
 })
@@ -744,6 +784,10 @@ test('resumePrompt invokes the executor, resumes the epic from br, records missi
   // A task close that armed it stopped the controller before the task's provenance comment.
   expect(text).toContain('a missing `commits` provenance comment')
   expect(text).toContain('its commit is HEAD')
+  // A task sent in the close's own message may have committed on top before the compaction.
+  expect(text).toContain('`in_progress`')
+  expect(text).toContain('the commit before its first one')
+  expect(text).toContain('not dispatched again')
 })
 
 test('an armed main-thread turn end compacts with compactInstructions, then submits resumePrompt', async ($, on) => {
@@ -775,6 +819,7 @@ test('an unarmed turn end does nothing', async ($, on) => {
   expect(w.calls).toEqual([])
   // Armed, then the controller kept working: the later turn end does nothing either.
   await $.tool.call(bash(CLOSE_FEATURE))
+  await step($)
   await $.tool.call(bash('git status'))
   await $.turn.complete(turnEnd())
   await clock.settle()
@@ -864,6 +909,7 @@ test('a retry pending when the controller starts working again does nothing', as
   w.failTimes = 1
   await $.turn.complete(turnEnd())
   await clock.settle()
+  await step($)
   await $.tool.call(bash('git status'))
   await clock.advance(COMPACT_RETRY_MS * 5)
   expect(compacts(w).length).toBe(1)
@@ -877,6 +923,7 @@ test('a retry pending when the checkpoint disarms is cancelled, and never acts o
   await $.turn.complete(turnEnd())
   await clock.settle()
   expect(compacts(w).length).toBe(1)
+  await step($)
   await $.tool.call(bash('git status'))   // disarms
   await $.tool.call(bash(CLOSE_FEATURE))  // arms again, mid-turn, within the retry's wait
   expect(armed()).toEqual({ epicId: 'ccp-1', executor: SDD })

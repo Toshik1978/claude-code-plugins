@@ -22,6 +22,8 @@ clean — or every open finding is parked with a ruling at the cap.
   commit — read `git log` and record provenance against the commit already
   there instead of running it again.
 
+Make the close the only tool call of its message: its result decides what comes next.
+
 When the close result carries a note starting `superpowers checkpoint:` (the mod
 appends it when the context is large; it is the only turn end this skill
 sanctions), end your turn with exactly `Checkpoint: <epic-id>` and make no further
