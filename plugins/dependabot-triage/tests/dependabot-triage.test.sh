@@ -28,6 +28,14 @@ trap 'rm -rf "$WORK"' EXIT
 # this (absent) file unless it sets DEPENDABOT_TRIAGE_CONFIG itself.
 export DEPENDABOT_TRIAGE_CONFIG="$WORK/no-config.json"
 
+# A check that swaps HOME must not take the tools with it. Where jq is a mise shim, mise under a
+# fake HOME no longer sees the real ~/.config/mise/config.toml as global config: walking up from a
+# working directory under the real HOME, it finds it as a project config without a trust record
+# and refuses to run, so jq prints nothing. Pin mise's own directories to the real HOME's.
+export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}"
+export MISE_DATA_DIR="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}"
+export MISE_STATE_DIR="${MISE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/mise}"
+
 # verdict_of <fixture-basename> : the verdict scan.sh assigns to that single-PR fixture.
 verdict_of() { jq -s '.' "$FIXTURES/$1.json" | "$SCAN" --classify | jq -r '.[0].verdict'; }
 

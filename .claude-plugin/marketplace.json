@@ -18,7 +18,7 @@
       "name": "dependabot-triage",
       "source": "./plugins/dependabot-triage",
       "description": "Triages Dependabot PRs and security alerts across all your GitHub repos: merges the safe, fixes the fixable, classifies every alert.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     },
     {
       "name": "team-review",
