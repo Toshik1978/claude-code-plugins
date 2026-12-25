@@ -55,6 +55,7 @@ and its `CLAUDE.md` (areas, naming, languages, vault-specific traps). Never hard
 
 ## Don'ts
 
+- Don't file anything in an `external` folder (`.vault.json`) or edit what's there: another tool owns it.
 - Don't create Wiki pages just to fill the Wiki, or pad `tags` and `aliases`.
 - Don't invent frontmatter fields; don't leave the frontmatter out of order.
 - Don't send the content to any external service (search, APIs) unless the vault's `CLAUDE.md`

@@ -16,7 +16,8 @@ Answer from the vault, cite it, and say plainly where it runs out.
 
 1. **Start at the index.** Read the index that covers the topic (`.vault.json` `indexes`). Then
    search file names, `aliases` and note text for the key terms, including other spellings and
-   languages the vault uses.
+   languages the vault uses. Search `external` folders (`.vault.json`) too: the index need not list
+   their files, which you can read and cite but never change.
 2. **Follow the graph.** From the best hits, follow wikilinks and each note's `sources`. Wiki pages'
    `## Sources` lead back to the raw material. Prefer `source` notes for "what exactly was said"
    and `synthesis` and Wiki pages for "what do we know".

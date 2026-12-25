@@ -33,6 +33,7 @@ DEFAULTS = {
     "inbox": "Inbox",
     "log": "log.md",
     "ignore": [],
+    "external": [],
     "checks": {c: "error" for c in CHECKS} | {"orphan-attachments": "warn"},
 }
 
@@ -86,7 +87,7 @@ def load_config(root: str) -> dict:
     for key, value in data.items():
         if key not in DEFAULTS:
             raise ConfigError(f'unknown key "{key}" (known: {", ".join(DEFAULTS)})')
-        if key in ("fields", "statuses", "types", "exempt_files", "duplicate_ok", "ignore"):
+        if key in ("fields", "statuses", "types", "exempt_files", "duplicate_ok", "ignore", "external"):
             cfg[key] = _str_list(key, value)
         elif key in ("inbox", "log"):
             if not isinstance(value, str):
@@ -111,7 +112,21 @@ def load_config(root: str) -> dict:
                 cfg["checks"][check] = sev
     if len(set(cfg["fields"])) != len(cfg["fields"]):
         raise ConfigError('"fields" lists a field twice')
+    # The skills write to these, and an external folder is read-only.
+    for key, path in [("log", cfg["log"]), ("inbox", cfg["inbox"])] + [("indexes", ix["path"]) for ix in cfg["indexes"]]:
+        if path and matches(path, cfg["external"]):
+            raise ConfigError(f'"{key}" ({path}) is inside an external folder')
     return cfg
+
+
+def matches(rel: str, patterns: list) -> bool:
+    """Whether a vault-relative path matches a glob, or lies under a folder one names."""
+    rel = nfc(rel)
+    for pat in patterns:
+        pat = nfc(pat).strip("/")
+        if fnmatch.fnmatchcase(rel, pat) or rel.startswith(pat + "/"):
+            return True
+    return False
 
 
 # --- parsing -----------------------------------------------------------------
@@ -282,13 +297,15 @@ class Vault:
                     continue
                 path = os.path.join(base, n)
                 rel = nfc(os.path.relpath(path, self.root).replace(os.sep, "/"))
-                if not self.ignored(rel):
+                if not matches(rel, cfg["ignore"]):
                     self.real[rel] = path
         self.files = sorted(self.real)
         self.markdown = [r for r in self.files if r.lower().endswith(".md")]
-        exempt = set(cfg["exempt_files"])
-        self.notes = [r for r in self.markdown if r not in exempt]
-        self.attachments = [r for r in self.files if not r.lower().endswith(".md")]
+        # Another tool's files: links to and from them count, but they are not checked.
+        self.external = {r for r in self.files if matches(r, cfg["external"])}
+        unchecked = self.external | set(cfg["exempt_files"])
+        self.notes = [r for r in self.markdown if r not in unchecked]
+        self.attachments = [r for r in self.files if not r.lower().endswith(".md") and r not in self.external]
         self.docs = {}
         for rel in self.markdown:
             with open(self.real[rel], encoding="utf-8", errors="replace") as fh:
@@ -303,13 +320,6 @@ class Vault:
             self.meta[rel] = fields
             self.fm_problems[rel].extend(errors)
         self._index()
-
-    def ignored(self, rel: str) -> bool:
-        for pat in self.cfg["ignore"]:
-            pat = pat.strip("/")
-            if fnmatch.fnmatchcase(rel, pat) or rel.startswith(pat + "/"):
-                return True
-        return False
 
     def in_inbox(self, rel: str) -> bool:
         box = self.cfg["inbox"]
@@ -332,16 +342,24 @@ class Vault:
 
     def resolve(self, target: str) -> list:
         """Every file a wikilink target can mean: a note by name or path, an alias, or any
-        file by its name (an attachment). Empty when it resolves to nothing."""
+        file by its name (an attachment). The vault's own files win over external ones, so
+        an external file is returned only when nothing else matches. Empty when it resolves
+        to nothing."""
         t = target.strip().lower()
         if not t:
             return []
         if "/" in t:
             p = t.lstrip("/")
-            return [r for r in self.files
+            hits = [r for r in self.files
                     if r.lower() in (p, p + ".md") or r.lower().endswith(("/" + p, "/" + p + ".md"))]
+            # A full path names one external file, even when it is also the tail of another's.
+            return (self._own(hits) or [r for r in hits if r.lower() in (p, p + ".md")] or hits)
         name = t[:-3] if t.endswith(".md") else t
-        return self.by_name.get(name) or self.by_alias.get(t) or self.by_file.get(t) or []
+        named, filed = self.by_name.get(name, []), self.by_file.get(t, [])
+        return self._own(named) or self.by_alias.get(t) or self._own(filed) or named or filed
+
+    def _own(self, rels: list) -> list:
+        return [r for r in rels if r not in self.external]
 
     def resolve_md_link(self, src: str, url: str) -> list:
         if re.match(r"^[A-Za-z][\w+.-]*:", url) or url.startswith("#"):
@@ -435,9 +453,14 @@ def run_checks(vault: Vault, today: str | None = None) -> list:
         for n, _embed, target, anchor in doc.links:
             if target:
                 hits = vault.resolve(target)
+                kind = "attachments" if EXTENSION.search(target) and not target.lower().endswith(".md") else "wikilinks"
                 if not hits:
-                    kind = "attachments" if EXTENSION.search(target) and not target.lower().endswith(".md") else "wikilinks"
                     add(kind, rel, f"[[{target}]] resolves to nothing", n)
+                    continue
+                if len(hits) > 1 and hits[0] in vault.external:
+                    shown = ", ".join(hits[:3]) + (", …" if len(hits) > 3 else "")
+                    add(kind, rel, f"[[{target}]] is ambiguous: {len(hits)} external files ({shown}); "
+                                   "link by full path", n)
                     continue
                 dest = hits[0]
             else:

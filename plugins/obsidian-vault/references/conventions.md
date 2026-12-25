@@ -16,7 +16,7 @@ Read both before writing to a vault. Never assume a schema: take field names and
 
 ## Notes and frontmatter
 
-- Every note (a `*.md` file outside `exempt_files` and the inbox) starts with a YAML block. It
+- Every note (a `*.md` file outside `exempt_files`, `external` and the inbox) starts with a YAML block. It
   holds exactly the fields `.vault.json` lists, **in that order**, no more and no fewer. No ad-hoc
   fields: metadata that doesn't fit goes in a body preamble, for example `**Participants**: …`.
 - Use plain YAML: `key: value`, flow lists `[a, "b c"]`, or `- item` lines. Quote wikilinks in
@@ -94,6 +94,18 @@ single project or period. The vault's `CLAUDE.md` says where they are.
 The `inbox` folder (`.vault.json`) is a drop zone for unprocessed input. Its files need no
 frontmatter, no index entry, and may be unlinked. Ingest moves material out of it. Links inside it
 are still checked.
+
+## External folders
+
+Paths under `external` (`.vault.json`) belong to another tool that writes them itself.
+
+- **Read-only**: never create, edit, move, rename or delete anything there, with the edit tools or
+  from the shell. An outside change can break the owning tool. If something there is wrong, tell
+  the user to change it in that tool.
+- **Linkable**: link and cite these files like notes. When a link into one breaks, the file was
+  renamed or removed there: fix the link in the vault's note.
+- They need no index entry and follow no vault schema. When several share a name, link by full
+  path: `[[folder/sub/name]]`.
 
 ## Log
 

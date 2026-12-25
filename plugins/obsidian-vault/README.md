@@ -27,6 +27,12 @@ Notes are the `*.md` files outside `exempt_files`.
 The inbox is exempt from `frontmatter`, `index` and `orphan-attachments`. `exempt_files` are not
 notes: they are not checked, but their links still count as references.
 
+Files under `external` belong to another tool that keeps them in the vault. Links to them resolve
+and are checked, heading anchors included, so a file renamed there shows up as a broken link. The
+files themselves are not checked, but their links count as references. When a name is shared, the
+vault's own note, alias or attachment wins over an external file. A link that only several external
+files match is an error: link by full path.
+
 ```
 vault-check [--json] [--quiet] [--defaults] [PATH]
 ```
@@ -57,6 +63,7 @@ unknown key, check or severity, `vault-check` exits 2 with a message rather than
 | `inbox` | `Inbox` | Drop folder for unprocessed input (`""` for none). |
 | `log` | `log.md` | The append-only log the skills write and the session-start hook reads. |
 | `ignore` | `[]` | Globs of vault-relative paths to skip entirely (a folder name skips everything under it). |
+| `external` | `[]` | Globs, as in `ignore`, of paths another tool owns: linkable, unchecked, and read-only for Claude. The log, the inbox and the indexes can't be inside one. |
 | `checks` | all `error`, `orphan-attachments`: `warn` | Per check: `error`, `warn` or `off`. |
 
 ## Skills
@@ -76,14 +83,16 @@ wikilinks, indexes, the Wiki layer, the inbox and the log format.
 ## Hooks
 
 - **SessionStart**: when the session's folder is in a vault, Claude is told where the vault root,
-  indexes and inbox are, and sees the newest `log.md` entries (10; set `VAULT_LOG_ENTRIES` to
+  indexes, inbox and external folders are, and sees the newest `log.md` entries (10; set `VAULT_LOG_ENTRIES` to
   change).
+- **PreToolUse** on `Write`/`Edit`: a change to a file under `external` is denied, new files
+  included. Shell commands and edits made in Obsidian are not caught.
 - **PostToolUse** on `Write`/`Edit`: after a note inside a vault changes, the checks run, and
   errors in *that* note (frontmatter, links, anchors, tables) go back to Claude. Index coverage and
   orphans wait for the workflow to finish.
 
-Like `vault-check` and the skills, both treat the nearest `.vault.json` at or above a folder as
-its vault. Both are silent outside a vault and step aside when `python3` is missing.
+Like `vault-check` and the skills, they treat the nearest `.vault.json` at or above a folder as
+its vault. All are silent outside a vault and step aside when `python3` is missing.
 
 ## Pre-commit and CI
 
@@ -93,7 +102,7 @@ vault's `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/Toshik1978/claude-code-plugins
-    rev: obsidian-vault-v0.2.0
+    rev: obsidian-vault-v0.3.0
     hooks:
       - id: vault-check
 ```
@@ -101,6 +110,9 @@ repos:
 **Bump `rev` by hand** to a newer `obsidian-vault-v<version>` tag. `pre-commit autoupdate` picks
 the newest tag of *any* plugin in this monorepo (for example `superpowers-v…`). The tags are
 created by this repository's CI when a new version lands on `main`.
+
+An older `vault-check` rejects a `.vault.json` key it doesn't know. Before using a new key, update
+the installed plugin, and bump `rev` in the same commit that adds the key.
 
 In the vault's CI, run the same hooks so there is one definition of the checks:
 

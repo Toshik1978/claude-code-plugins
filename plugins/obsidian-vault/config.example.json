@@ -8,5 +8,6 @@
   "inbox": "Inbox",
   "log": "log.md",
   "ignore": [],
+  "external": [],
   "checks": { "orphan-attachments": "warn" }
 }

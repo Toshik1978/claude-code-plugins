@@ -37,6 +37,10 @@ check:
 | `tables` | Escape alias pipes (`[[Note\|alias]]`), add the separator row, or even up the cells. |
 | `orphan-attachments` | Link the file from the note it belongs to. Ask before deleting it, or add it to `ignore` in `.vault.json`. |
 
+**Never change a file in an `external` folder** (`.vault.json`): another tool owns it. When a link into
+one breaks, fix the link in the vault's note. When a link is ambiguous between external files, write
+the full path.
+
 **Ask before deleting or renaming anything.** Re-run `vault-check` until it is clean, or until only
 issues the user decided to keep remain.
 

@@ -246,6 +246,56 @@ check     "the inbox skips frontmatter, index, orphans"  passes "$V"
 printf '[[Not yet]]\n' >> "$V/Inbox/clip.md"
 check     "... but its links are still checked"          problem "$V" wikilinks "[[Not yet]]"
 
+echo "External folders"
+# mkext <name> : a clean vault with an external folder, Apps/, that breaks every check on its own
+# account. Apps/ sorts before Notes/, so sort order alone would resolve a shared name to it.
+mkext() {
+    local v; v="$(fresh "$1")"
+    mkdir -p "$v/Apps/stories" "$v/Apps/a" "$v/Apps/b"
+    printf '{"external": ["Apps"], "checks": {"orphan-attachments": "error"}}\n' > "$v/.vault.json"
+    printf '# Story\n\n## Result\n\n[[Ghost]] ![[ghost.png]] [[#Nope]]\n\n| lone row |\n' > "$v/Apps/stories/Story.md"
+    printf '# a\n' > "$v/Apps/a/cv.md"; printf '# b\n' > "$v/Apps/b/cv.md"
+    printf '{}' > "$v/Apps/a/data.json"
+    echo "$v"
+}
+V="$(mkext ext)"
+check     "its own files are not checked"                passes "$V"
+check     "... nor counted as notes"                     says "clean, 3 notes"
+printf '[[Story]] [[Story#Result]] [[Apps/stories/Story]] [[data.json]] [s](../Apps/stories/Story.md)\n' >> "$V/Notes/Beta.md"
+check     "links into it resolve"                        passes "$V"
+printf '[[Story#Gone]]\n' >> "$V/Notes/Beta.md"
+check     "a missing heading in it fails"                problem "$V" anchors "no heading 'Gone' in Apps/stories/Story.md"
+mv "$V/Apps/stories/Story.md" "$V/Apps/stories/Renamed.md"
+check     "a file renamed in it breaks the links to it"  problem "$V" wikilinks "[[Story]] resolves to nothing"
+V="$(mkext ext2)"
+printf 'x' > "$V/Notes/used.pdf"; printf '[[used.pdf]]\n' >> "$V/Apps/a/cv.md"
+check     "its links count as references"                passes "$V"
+V="$(mkext ext3)"
+printf '# Alpha\n' > "$V/Apps/a/Alpha.md"
+check     "a vault note wins over an external name"      passes "$V"
+rm "$V/Apps/a/Alpha.md"; printf '# Nick\n' > "$V/Apps/a/Nick.md"
+python3 - "$V/Notes/Alpha.md" <<'EOF'
+import sys; p = sys.argv[1]; s = open(p).read()
+open(p, "w").write(s.replace("aliases: []", "aliases: [Nick]", 1))
+EOF
+printf '[[Nick#Setup step one]]\n' >> "$V/Notes/Beta.md"
+check     "a vault alias wins over an external name"     passes "$V"
+mkdir -p "$V/Apps/Notes"; printf '# Alpha\n' > "$V/Apps/Notes/Alpha.md"
+printf '[[Notes/Alpha#Setup step one]]\n' >> "$V/Notes/Beta.md"
+check     "a path link prefers the vault too"            passes "$V"
+V="$(mkext ext4)"
+printf '[[CV]]\n' >> "$V/Notes/Beta.md"
+check     "a name only external files share fails"       problem "$V" wikilinks "[[CV]] is ambiguous: 2 external files (Apps/a/cv.md, Apps/b/cv.md)"
+sed -i.bak 's|\[\[CV\]\]|[[Apps/a/cv]]|' "$V/Notes/Beta.md"; rm "$V/Notes/Beta.md.bak"
+mkdir -p "$V/Apps/old/Apps/a"; printf '# old\n' > "$V/Apps/old/Apps/a/cv.md"
+check     "... and linking by full path fixes it"        passes "$V"
+V="$(mkext ext5)"
+printf '{"external": ["Apps/*/*.md", "Apps/*.json"], "checks": {"orphan-attachments": "error"}}\n' > "$V/.vault.json"
+printf '[[Story]]\n' >> "$V/Notes/Beta.md"
+check     "patterns are globs, as in ignore"             passes "$V"
+printf '{"external": ["Apps/"], "ignore": ["Apps/stories"]}\n' > "$V/.vault.json"
+check     "ignore wins over external"                    problem "$V" wikilinks "[[Story]] resolves to nothing"
+
 echo "Configuration fails closed"
 V="$(fresh cfg)"
 printf '{"fields": [' > "$V/.vault.json"
@@ -258,6 +308,12 @@ printf '{"checks": {"tables": "fatal"}}\n' > "$V/.vault.json"
 check     "an unknown severity exits 2"                  sh -c '"$1" "$2" > /dev/null 2>&1; [ $? -eq 2 ]' _ "$CHECK" "$V"
 printf '{"indexes": [{"path": "Index.md"}]}\n' > "$V/.vault.json"
 check     "an index without covers exits 2"              sh -c '"$1" "$2" > /dev/null 2>&1; [ $? -eq 2 ]' _ "$CHECK" "$V"
+V="$(fresh cfgext)"
+rejects() { printf '%s\n' "$1" > "$V/.vault.json"; "$CHECK" "$V" > "$WORK/out" 2>&1; [ $? -eq 2 ] && says "$2"; }
+check     "external must be a list"                      rejects '{"external": "Apps"}' '"external" must be a list of strings'
+check     "the log can't be external"                    rejects '{"external": ["Apps"], "log": "Apps/log.md"}' '"log" (Apps/log.md) is inside an external folder'
+check     "nor the inbox"                                rejects '{"external": ["Inbox"]}' '"inbox" (Inbox) is inside an external folder'
+check     "nor an index"                                 rejects '{"external": ["Apps"], "indexes": [{"path": "Apps/Index.md", "covers": ""}]}' '"indexes" (Apps/Index.md) is inside an external folder'
 check     "the shipped example is a valid config"        sh -c 'cp "$1" "$2/.vault.json" && "$3" --json "$2" > /dev/null; [ $? -ne 2 ]' _ "$PLUGIN/config.example.json" "$V" "$CHECK"
 
 echo "Hooks: SessionStart"
@@ -286,6 +342,10 @@ check     "the hook command works from a subfolder"      ctx_has "rooted at $V"
 ss_cmd "$WORK"
 check     "outside a vault the command is silent"        quiet_out
 
+printf '{"external": ["Apps/"]}\n' > "$V/.vault.json"
+ss "$V"
+check     "external folders are named as read-only"      ctx_has "External (read-only, another tool owns them): Apps"
+
 printf '{"bad": 1}\n' > "$V/.vault.json"
 ss "$V"
 check     "a malformed config is reported in context"    ctx_has "is malformed"
@@ -311,12 +371,39 @@ note "$WORK/novault/N.md"; printf '[[Ghost]]\n' >> "$WORK/novault/N.md"; pe "$WO
 check     "a note outside any vault is ignored"          quiet
 check     "garbage on stdin exits 0"                     sh -c 'printf "not json" | "$1" post-edit 2> /dev/null' _ "$HOOK"
 
+V="$(mkext postext)"
+pe "$V/Apps/stories/Story.md"
+check     "an external file is ignored"                  quiet
+
+echo "Hooks: PreToolUse"
+V="$(mkext pre)"
+pre() { jq -cn --arg p "$1" --arg c "${2:-/}" '{hook_event_name:"PreToolUse",tool_name:"Write",cwd:$c,tool_input:{file_path:$p}}' | "$HOOK" pre-edit > "$WORK/hook.out" 2> "$WORK/hook.err"; }
+denied() { jq -e --arg m "$1" '.hookSpecificOutput | .hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | contains($m))' "$WORK/hook.out" > /dev/null; }
+pre "$V/Apps/stories/Story.md"
+check     "editing an external file is denied"           denied "Apps/stories/Story.md"
+pre "$V/Apps/new/deep/data.json"
+check     "so is creating one, of any type"              denied "Apps/new/deep/data.json"
+pre "Apps/a/cv.md" "$V"
+check     "a relative path is resolved from the cwd"     denied "Apps/a/cv.md"
+pre "$V/Notes/../Apps/a/cv.md"
+check     "a path through .. is denied"                  denied "Apps/a/cv.md"
+ln -s ../Apps "$V/Notes/link"; pre "$V/Notes/link/a/cv.md"
+check     "a path through a symlink is denied"           denied "Apps/a/cv.md"
+pre "$V/Notes/Alpha.md"
+check     "a vault note is not"                          quiet
+pre "$WORK/novault/Apps/x.md"
+check     "nor a file outside any vault"                 quiet
+printf '{"bad": 1}\n' > "$V/.vault.json"; pre "$V/.vault.json"
+check     "a malformed config can still be edited"       quiet
+check     "garbage on stdin exits 0"                     sh -c 'printf "not json" | "$1" pre-edit 2> /dev/null' _ "$HOOK"
+
 echo "Packaging"
+hooks_json() { jq -e "$1" "$PLUGIN/hooks/hooks.json" > /dev/null; }
 check     "the scripts are executable"                   test -x "$CHECK" -a -x "$HOOK"
-check     "hooks.json wires both hooks"                  jq -e '.hooks.SessionStart and (.hooks.PostToolUse[0].matcher | test("Write") and test("Edit"))' "$PLUGIN/hooks/hooks.json" > /dev/null
+check     "hooks.json wires every hook"                  hooks_json '.hooks.SessionStart and ([.hooks.PreToolUse[0].matcher, .hooks.PostToolUse[0].matcher] | all(. == "Write|Edit|MultiEdit"))'
 check     "skills stop outside a vault"                  sh -c 'for f in "$1"/skills/*/SKILL.md; do grep -qF "this is not a vault managed by obsidian-vault" "$f" || exit 1; done' _ "$PLUGIN"
-check     "both hook commands are the same but the mode" sh -c '[ "$(jq -r ".hooks.SessionStart[0].hooks[0].command" "$1" | sed "s/ session-start\$//")" = "$(jq -r ".hooks.PostToolUse[0].hooks[0].command" "$1" | sed "s/ post-edit\$//")" ]' _ "$PLUGIN/hooks/hooks.json"
-check     "hooks step aside without python3"             sh -c 'jq -r "..|.command? // empty" "$1" | grep -c "command -v python3" | grep -qx 2' _ "$PLUGIN/hooks/hooks.json"
+check     "the hook commands are the same but the mode"  hooks_json '[.hooks | to_entries[] | .value[0].hooks[0].command | sub(" (session-start|pre-edit|post-edit)$"; "")] | length == 3 and (unique | length == 1)'
+check     "hooks step aside without python3"             sh -c 'jq -r "..|.command? // empty" "$1" | grep -c "command -v python3" | grep -qx 3' _ "$PLUGIN/hooks/hooks.json"
 check     "pre-commit hook vault-check runs the script"  sh -c 'grep -q "^- id: vault-check" "$1/.pre-commit-hooks.yaml" && grep -q "entry: plugins/obsidian-vault/scripts/vault-check" "$1/.pre-commit-hooks.yaml" && grep -q "pass_filenames: false" "$1/.pre-commit-hooks.yaml"' _ "$REPO_ROOT"
 check     "plugin and marketplace versions match"        sh -c '[ "$(jq -r .version "$1/.claude-plugin/plugin.json")" = "$(jq -r ".plugins[] | select(.name == \"obsidian-vault\") | .version" "$2/.claude-plugin/marketplace.json")" ]' _ "$PLUGIN" "$REPO_ROOT"
 
