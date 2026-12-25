@@ -126,9 +126,10 @@ jobs:
   # `specify extension add superpowers --from <url>`. Tags are version-pinned (superpowers-v<version>)
   # and never marked latest: this is a monorepo, so "latest" cannot name one plugin's release.
   # Runs after both test jobs pass (a skipped macOS job counts as passing), on the tested commit.
+  # Name the results: a job that never got a runner is "cancelled", which !failure() lets through.
   release:
     needs: [linux, macos]
-    if: ${{ !cancelled() && !failure() && needs.linux.outputs.release-tag != '' }}
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && needs.linux.outputs.release-tag != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -147,9 +148,10 @@ jobs:
   # Tag obsidian-vault's new version (obsidian-vault-v<version>) as a release with no assets, never
   # marked latest. Separate from superpowers' release, so one plugin's failure can't hold up the other.
   # Runs after both test jobs pass (a skipped macOS job counts as passing), on the tested commit.
+  # Name the results: a job that never got a runner is "cancelled", which !failure() lets through.
   obsidian-vault-tag:
     needs: [linux, macos]
-    if: ${{ !cancelled() && !failure() && needs.linux.outputs.obsidian-vault-tag != '' }}
+    if: ${{ !cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped') && needs.linux.outputs.obsidian-vault-tag != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -412,7 +412,7 @@ check     "plugin and marketplace versions match"        sh -c '[ "$(jq -r .vers
 ci_tags_releases() {
     local ci="$REPO_ROOT/.github/workflows/ci.yml" s p
     s="$(sed -n '/^  obsidian-vault-tag:/,/^  [a-z]/p' "$ci")"
-    for p in 'needs: [linux, macos]' '!cancelled() && !failure()' "needs.linux.outputs.obsidian-vault-tag != ''" \
+    for p in 'needs: [linux, macos]' "!cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped')" "needs.linux.outputs.obsidian-vault-tag != ''" \
              'contents: write' 'gh release create' '--latest=false'; do
         printf '%s' "$s" | grep -qF -- "$p" || { printf '       obsidian-vault-tag job missing: %s\n' "$p"; return 1; }
     done

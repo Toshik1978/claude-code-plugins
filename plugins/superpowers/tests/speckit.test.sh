@@ -1027,7 +1027,7 @@ release_job_publishes_on_main_only() {
   [ ! -e "$w/release.yml" ] || { echo '       release.yml still exists'; return 1; }
   s="$(sed -n '/^  release:/,$p' "$w/ci.yml")"
   [ -n "$s" ] || { echo '       no release job in ci.yml'; return 1; }
-  for p in 'needs: [linux, macos]' '!cancelled() && !failure()' "needs.linux.outputs.release-tag != ''" \
+  for p in 'needs: [linux, macos]' "!cancelled() && needs.linux.result == 'success' && (needs.macos.result == 'success' || needs.macos.result == 'skipped')" "needs.linux.outputs.release-tag != ''" \
            'contents: write' 'plugins/superpowers/scripts/build-speckit-extension' '--latest=false'; do
     printf '%s' "$s" | grep -qF -- "$p" || { printf '       release job missing: %s\n' "$p"; return 1; }
   done
