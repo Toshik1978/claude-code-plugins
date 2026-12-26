@@ -48,7 +48,7 @@
       "name": "push-guard",
       "source": "./plugins/push-guard",
       "description": "Asks the owner before every git push and every gh pr create, ready or merge, however the command is spelled, and refuses force pushes without a lease and bulk or delete pushes.",
-      "version": "0.1.0"
+      "version": "0.1.1"
     }
   ]
 }

@@ -14,12 +14,12 @@ past. A hook can't be.
 - `gh pr create` (or its alias `gh pr new`), `gh pr ready` and `gh pr merge`, with or without `gh`'s
   own options in front (`gh -R owner/repo pr merge 5`).
 - A push hidden in other spellings: wrappers (`timeout`, `env`, `nice`, `nohup`, `xargs`, `sudo`,
-  …), `VAR=value` prefixes, subshells and groups, `if … then`, `eval`, a path to the binary, quoted
+  `mise exec --`, …), `VAR=value` prefixes, subshells and groups, `if … then`, `eval`, a path to the binary, quoted
   or escaped words (`\git`, `git pu"sh"`), git options before the subcommand (`git -C dir push`), and
   an alias defined on the spot (`git -c alias.p=push p`).
 - A push or PR inside command substitution (`PR_URL=$(gh pr create --fill)`, backticks), or after
   a heredoc or comment whose text holds an apostrophe.
-- A nested shell (`sh -c`, `bash -c`, `zsh -c`) whose text names git and push, or gh and pr. The
+- A nested shell (`sh -c`, `bash -c`, `zsh -c`, `mise exec -c`) whose text names git and push, or gh and pr. The
   hook can't tell which words inside it will run, so it asks.
 
 Commands that only mention a push, like `git log --grep push`, `git commit -m "push later"`,
@@ -53,6 +53,8 @@ nobody can answer (`claude -p`), an `ask` acts as a deny.
 - Only Bash commands are seen. GitHub actions taken through an MCP server or another tool aren't.
 - The nested-shell check works on the words alone, so `sh -c` running a command that merely
   mentions push (a `grep`, a commit message) will prompt too.
+- Wrappers are a fixed list. A push behind one the hook doesn't know (`setsid`, `stdbuf`, a task
+  runner, your own script) isn't seen.
 
 ## Install
 

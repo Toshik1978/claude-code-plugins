@@ -105,6 +105,52 @@ row ask 'git -C sub/repo push'
 row ask 'git -C sub -C repo push'
 row ask "cd /tmp/elsewhere && git push"
 
+echo "mise exec hands its command the same verdict as the bare one"
+row ask 'mise exec -- git push origin main 2>&1 | tail -5'
+row ask 'cd /x && mise exec -- git push origin main'
+row ask 'mise x -- git push'
+row ask 'mise exec node@24 python@3.13 -- git push'
+row ask 'mise x -C sub --deny-net node@24 -- git push'
+row ask 'mise -C sub -q exec -- git push'
+row ask '~/.local/bin/mise exec -- git push'
+row ask 'timeout 60 mise exec -- env A=1 git push'
+row ask 'mise exec -- git push origin -- main'
+row ask 'mise exec -- gh pr merge 1 --rebase'
+row deny 'mise exec -- git push --force origin main'
+row deny 'mise x -- git push origin :feat/x'
+row deny 'mise x node@24 -- git push --mirror'
+row ask 'mise exec -- sh -c "git push"'
+row ask 'mise exec -c "git push origin main"'
+row ask 'mise x node@24 --command="gh pr create --fill"'
+row ask 'mise exec -c "git push origin -- main"'
+row allow 'mise exec -- git status'
+row allow 'mise exec -- git log --grep push'
+row allow 'mise exec -- git commit -m "git push later"'
+row allow 'mise exec -- gh pr view 3'
+row allow 'mise exec -c "npm test"'
+row allow 'mise run push'
+
+echo "A wrapper's option values do not hide a push"
+row ask 'sudo -n git push'
+row ask 'sudo -u bob git push'
+row ask 'sudo -g staff git push'
+row ask 'sudo --user bob git push'
+row ask 'timeout --signal KILL --kill-after 5 60 git push'
+row ask 'env --unset FOO git push'
+row ask 'env -u FOO A=1 git push'
+row ask 'command -- git push'
+row deny 'sudo -n git push -f'
+
+echo "A quoted assignment does not hide a push"
+row ask 'GIT_SSH_COMMAND="ssh -i key" git push origin main'
+row ask "env A='x y' B=\"p q\" git push"
+row ask 'A=x\ y git push'
+row ask '(A="x y" git push)'
+row ask 'eval "A=1 git push"'
+row deny 'GIT_SSH_COMMAND="ssh -i key" git push -f'
+row allow 'MSG="git push later" git status'
+row allow 'MSG="then git push"'
+
 echo "Force without a lease, and bulk or delete forms, are refused"
 row deny 'git push --force origin feat/x'
 row deny 'git push -f'

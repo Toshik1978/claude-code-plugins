@@ -76,13 +76,20 @@ END { cut(s, "", 0)
 # neither. Strip the spelling once: drop an unescaped " or ', drop a backslash outside single
 # quotes, and keep the character it protected as itself.
 #
+# A space inside a quoted assignment (`GIT_SSH_COMMAND="ssh -i key" git push`) is printed as `_`, so
+# the assignment stays one word for [norm] to strip. w holds the current word as typed, a quote
+# included, because only an unquoted `NAME=` assigns: `eval "A=1 git push"` keeps its spaces.
+#
 # This runs AFTER [split], which needs the quotes to know where a segment ends, and before [norm],
 # which needs the wrapper and the path already bare to strip them.
-unquote='{ out = ""; q = ""
-           for (i = 1; i <= length($0); i++) { c = substr($0, i, 1)
-             if (q != "\047" && c == "\\") { c = substr($0, ++i, 1); if (c == "") continue }
-             else if (q == "") { if (c == "\042" || c == "\047") { q = c; continue } }
+unquote='{ out = ""; q = ""; w = ""
+           for (i = 1; i <= length($0); i++) { c = substr($0, i, 1); lit = (q != "")
+             if (q != "\047" && c == "\\") { c = substr($0, ++i, 1); if (c == "") continue; lit = 1 }
+             else if (q == "") { if (c == "\042" || c == "\047") { q = c; w = w c; continue } }
              else if (c == q) { q = ""; continue }
+             if (c ~ /[ \t]/) { if (!lit) w = ""
+                                else if (w ~ /^[({]*[A-Za-z_][A-Za-z0-9_]*=/) c = "_" }
+             else w = w (lit ? "\042" : c)
              out = out c }
            print out }'
 
@@ -94,12 +101,24 @@ unquote='{ out = ""; q = ""
 # The prefixes are one repeated alternation rather than a clause each, because a sed `s` fires once
 # and `timeout 9 env FOO=1 git push` interleaves three of them.
 #
-# A wrapper option in `-[nksuCIPLd]` takes the next word as its value (`nice -n 5`, `timeout -k 5`,
-# `env -u VAR`, `xargs -I {}`); any other option stands alone (`env -i`, `xargs -n1`).
+# The options that take the next word as their value are listed (`nice -n 5`, `timeout -k 5`,
+# `env -u VAR`, `xargs -I {}`); any other option stands alone (`env -i`, `xargs -n1`). sudo has its
+# own list: its `-n`, `-k`, `-s` and `-P` take no value, and reading `git` as one would hide the push.
+#
+# `mise exec` (alias `x`) runs what follows its first `--`; before that come its options and
+# `tool@version` words. Its `-c` is a nested shell instead, so [mise_word] does not match `-c` or
+# `--command`: a `--` inside that string must not be taken for mise's own.
 #
 # `sh -c` is NOT a wrapper here: its argument is text, not the rest of the command line, so the hook
 # judges that text on its own terms.
-norm='s/^[[:space:]]+//; s#^([({][[:space:]]*|((!|if|then|do|else|elif|while|until|eval)|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|([^[:space:]]*/)?(sudo|env|command|exec|nice|timeout|time|nohup|xargs)([[:space:]]+(-[nksuCIPLd][[:space:]]+[^[:space:]]+|-[^[:space:]]+|[0-9][0-9.]*[smhd]?))*)[[:space:]]+)*##; s#[[:space:]]*[)}]+[[:space:]]*$##; s#^([^[:space:]]*/)([^[:space:]]+)#\2#'
+sp='[[:space:]]+'
+arg='[^[:space:]]+'
+wrap_opt="-[nksuCIPLd]$sp$arg|--(signal|kill-after|adjustment|unset|chdir|max-args|max-procs|max-lines|max-chars|delimiter|arg-file)$sp$arg|-$arg|[0-9][0-9.]*[smhd]?"
+sudo_opt="-[AbEeHiKknPSs]*[CDghpRrTtUu]$sp$arg|--(user|group|host|prompt|chdir|chroot|close-from|command-timeout|other-user|role|type)$sp$arg|-$arg"
+mise_glob="-[CEj]$sp$arg|--(cd|env|jobs)$sp$arg|-$arg"
+mise_word='[^-[:space:]][^[:space:]]*|-[CEj][^[:space:]]*|-[^-c[:space:]]+|--[^c[:space:]][^[:space:]]*|--c[^o[:space:]][^[:space:]]*'
+wrapper="([^[:space:]]*/)?((env|command|exec|nice|timeout|time|nohup|xargs)($sp($wrap_opt))*|sudo($sp($sudo_opt))*|mise($sp($mise_glob))*$sp(exec|x)($sp($mise_word))*$sp--)"
+norm="s/^[[:space:]]+//; s#^([({][[:space:]]*|((!|if|then|do|else|elif|while|until|eval)|[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|$wrapper)$sp)*##; "'s#[[:space:]]*[)}]+[[:space:]]*$##; s#^([^[:space:]]*/)([^[:space:]]+)#\2#'
 
 # Set cmd from the payload on stdin, or leave the hook silently when it carries no command.
 # Called plain, not in a substitution: the exit has to reach the hook, not a subshell.

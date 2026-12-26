@@ -83,9 +83,10 @@ esac
 # otherwise reach the remote unasked.
 #
 # `c` is matched anywhere in the flag bundle, not only at its end: `sh -cx`, `bash -cex` and
-# `bash -xc` each take the next argument as a script.
+# `bash -xc` each take the next argument as a script. `mise exec -c` runs its string through a shell too.
 nested=$(hook_segments | awk '
-  /^(sh|bash|zsh)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)/ &&
+  (/^(sh|bash|zsh)([[:space:]]+-[^[:space:]]+)*[[:space:]]+-[a-z]*c[a-z]*([[:space:]]|$)/ ||
+   /^mise[[:space:]]+(.*[[:space:]])?(exec|x)[[:space:]]+(.*[[:space:]])?(-[a-z]*c|--command)/) &&
     ((/git/ && /push/) || (/gh/ && /pr/)) { print }')
 [ -n "$nested" ] || exit 0
-hook_ask 'A nested shell (`sh -c`/`bash -c`/`zsh -c`) whose text names git and push, or gh and pr: a hook cannot tell which words inside it will run, so this asks rather than judging. Check the command before approving.'
+hook_ask 'A nested shell (`sh -c`/`bash -c`/`zsh -c`/`mise exec -c`) whose text names git and push, or gh and pr: a hook cannot tell which words inside it will run, so this asks rather than judging. Check the command before approving.'
